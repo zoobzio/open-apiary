@@ -1,78 +1,58 @@
 import type { Caller } from "@open-apiary/schema";
 
-import { Service, apiary } from "@open-apiary/schema";
+import { ApiaryError, apiary } from "@open-apiary/schema";
 import { z } from "zod";
-
-/* The setup and dispose calls of the services, in order. Tests clear it. */
-export const log: string[] = [];
-
-/* A singleton with no dependencies. */
-export class Db extends Service {
-  override setup() {
-    log.push("setup:Db");
-  }
-  override dispose() {
-    log.push("dispose:Db");
-  }
-  get(id: string) {
-    return { id, name: `user-${id}` };
-  }
-}
-
-/* A singleton that uses `Db`. */
-export class Users extends Service {
-  private readonly db = this.use(Db);
-  override setup() {
-    log.push("setup:Users");
-  }
-  override dispose() {
-    log.push("dispose:Users");
-  }
-  find(id: string) {
-    return this.db.get(id);
-  }
-}
-
-/* A scoped service that uses the `Db` singleton. */
-export class Session extends Service {
-  static override readonly lifetime = "scoped";
-  readonly db = this.use(Db);
-  override dispose() {
-    log.push("dispose:Session");
-  }
-}
-
-/* A scoped service that uses another scoped service. */
-export class Audit extends Service {
-  static override readonly lifetime = "scoped";
-  readonly session = this.use(Session);
-  override dispose() {
-    log.push("dispose:Audit");
-  }
-}
 
 /* The validators of the endpoints. */
 export const User = z.object({ id: z.string(), name: z.string() });
 export const Id = z.object({ id: z.string() });
 export const NotFound = z.object({ code: z.literal("not_found") });
 
-/* An endpoint over `Users`, with a scope, a tag, and an error. */
+/* An endpoint with a path parameter, a scope, a tag, and an error. */
 export const getUser = apiary
   .GET("/users/{id}", { path: Id }, User)
-  .handle((ctx, input) => ctx.use(Users).find(input.path.id))
+  .handle((_ctx, input) => {
+    if (input.path.id === "missing") {
+      throw new ApiaryError(404, "no such user", { code: "not_found" });
+    }
+    return { id: input.path.id, name: `user-${input.path.id}` };
+  })
   .withScopes("users:read")
   .withTags("users")
   .withErrors({ 404: NotFound });
 
-/* An endpoint with a static route that competes with `getUser`. */
-export const getMe = apiary
-  .GET("/users/me", {}, User)
-  .handle(() => ({ id: "me", name: "user-me" }));
+/* An endpoint with no scopes, which reports its context. */
+export const whoami = apiary
+  .GET(
+    "/whoami",
+    {},
+    z.object({
+      scopes: z.array(z.string()),
+      id: z.string(),
+      route: z.string(),
+    }),
+  )
+  .handle((ctx) => ({
+    scopes: [...ctx.caller.scopes],
+    id: ctx.endpoint.id,
+    route: ctx.endpoint.route,
+  }));
 
-/* An endpoint with a body and a custom status. */
+/* An endpoint with a body, a query, a header, a custom status, and two scopes. */
 export const createUser = apiary
-  .POST("/users", { body: z.object({ name: z.string() }) }, User)
-  .handle((_ctx, input) => ({ id: "new", name: input.body.name }))
+  .POST(
+    "/users",
+    {
+      body: z.object({ name: z.string() }),
+      query: z.object({ limit: z.coerce.number().int().default(10) }),
+      headers: z.object({ "x-trace": z.string().optional() }),
+    },
+    User,
+  )
+  .handle((_ctx, input) => ({
+    id: `new-${input.query.limit}-${input.headers["x-trace"] ?? "none"}`,
+    name: input.body.name,
+  }))
   .withStatus(202)
   .withScopes("users:write", "users:read");
 

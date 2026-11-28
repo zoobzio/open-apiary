@@ -49,8 +49,8 @@ export class InvalidConfigError extends Error {
  * Thrown when the source breaks a rule of the kit. Examples are an endpoint
  * with no handler, two endpoints on one method and route, a `path` validator
  * that does not match the parameters of the route, two endpoints with one
- * operation id, two services with one id, and a validator with no JSON
- * Schema form. `issues` holds every issue found. Each issue names the file.
+ * operation id, an operation id that cannot name a file, and a validator
+ * with no JSON Schema form. `issues` holds every issue found. Each issue names the file.
  */
 export class InvalidSourceError extends Error {
   readonly issues: string[];

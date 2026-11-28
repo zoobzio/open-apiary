@@ -1,7 +1,7 @@
 # @open-apiary/schema
 
-The authoring API: the endpoint builder, the service base class, the error,
-and the types of a bundle. The package has no runtime of its own. The
+The authoring API: the endpoint builder, the error, the operation id, and
+the types of a manifest and a bundle. The package has no runtime of its own. The
 public [`open-apiary`](../open-apiary) package re-exports it.
 
 ## Install
@@ -24,7 +24,7 @@ import { z } from "zod";
 
 export default apiary
   .POST("/users", { body: NewUser }, User)
-  .handle(async (ctx, input) => ctx.use(Users).create(input.body))
+  .handle(async (_ctx, input) => users.create(input.body))
   .withStatus(201)
   .withErrors({ 409: Problem })
   .withScopes("users:write")
@@ -33,8 +33,9 @@ export default apiary
 ```
 
 - `handle` sets the handler. It receives the context and the parsed input.
-  It returns a value that the output validator accepts. The types follow
-  the validators.
+  The context has the `caller` and the `endpoint`. The handler gets
+  everything else by import. It returns a value that the output validator
+  accepts. The types follow the validators.
 - `withScopes` sets the scopes a caller needs. The core checks them. The
   kit lists them under `security`.
 - `withStatus` sets the success status. The default is 200, and 201 for
@@ -47,29 +48,19 @@ export default apiary
 Each method returns a new endpoint. The definition is under the
 `DEFINITION` symbol. `isEndpoint` tests for it.
 
-## Services
+## Operation ids
 
-```ts
-import { Service } from "open-apiary";
+`identify(method, route)` derives the operation id of an endpoint:
+`GET /users/{id}` is `getUsersById`. `operationId(definition)` returns the
+`operationId` of `withSpec` when the endpoint sets one, else the derived id.
+The kit names the route module of an endpoint with it, and the core reports
+it as `ctx.endpoint.id`.
 
-export default class Audit extends Service {
-  static override readonly lifetime = "scoped";
-  static override readonly id = "audit";
+## Types
 
-  private readonly clock = this.use(Clock);
-
-  override async setup() {}
-  override async dispose() {}
-}
-```
-
-- `lifetime` is `singleton` or `scoped`. A singleton is made once, at
-  start. A scoped service is made for one call and disposed after it. A
-  singleton cannot use a scoped service.
-- `id` names the service. The default is the class name. Set it when a
-  bundle is minified.
-- `use` resolves another service. The class is the key and the type.
-- `setup` runs for each singleton at start, in dependency order. `dispose`
-  runs at stop, and at the end of the call for a scoped service.
-
-`isService`, `serviceId`, and `serviceLifetime` read a class.
+- `Manifest` is what `apiary build` writes as `manifest.json`: the data of
+  each endpoint, with no validator and no handler.
+- `Bundle` is the default export of a built package: each endpoint by
+  operation id, as its manifest entry and a `load` that imports its route
+  module.
+- `RouteModule` is a route module. Its default export is the endpoint.

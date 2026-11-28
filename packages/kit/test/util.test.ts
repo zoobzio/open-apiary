@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { json, merge, pascal, record } from "../src/util";
+import { json, merge, record } from "../src/util";
 
 describe("record", () => {
   it("accepts a plain object", () => {
@@ -66,27 +66,5 @@ describe("merge", () => {
 describe("json", () => {
   it("pretty-prints with two spaces and ends with a newline", () => {
     expect(json({ a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}\n');
-  });
-});
-
-describe("pascal", () => {
-  it("capitalizes a single word", () => {
-    expect(pascal("users")).toBe("Users");
-  });
-
-  it("joins kebab-case parts", () => {
-    expect(pascal("user-posts")).toBe("UserPosts");
-  });
-
-  it("splits on any run of non-alphanumeric characters", () => {
-    expect(pascal("team_id.v2--x")).toBe("TeamIdV2X");
-  });
-
-  it("keeps the case of the rest of each part", () => {
-    expect(pascal("userID")).toBe("UserID");
-  });
-
-  it("returns an empty string for no parts", () => {
-    expect(pascal("---")).toBe("");
   });
 });

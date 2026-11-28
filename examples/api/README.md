@@ -1,10 +1,9 @@
 # @open-apiary/example-api
 
-An API package that `apiary build` turns into a bundle. It is a small user
-directory: four endpoints over two singletons and one scoped service. It is
-the shape of an API package for a product: endpoints and services as default
-exports, a config that names the source, and nothing inferred from the
-folders.
+An API package that `apiary build` turns into route modules. It is a small
+user directory: five endpoints over three plain modules. It is the shape of
+an API package for a product: endpoints as default exports, a config that
+names the source, and nothing inferred from the folders.
 
 ## Layout
 
@@ -16,10 +15,15 @@ src/users/list.ts     GET /users
 src/users/get.ts      GET /users/{id}
 src/users/create.ts   POST /users
 src/users/remove.ts   DELETE /users/{id}
-src/services/clock.ts the clock, a singleton
-src/services/users.ts the directory, a singleton over the clock
-src/services/audit.ts the audit trail, scoped to one call
+src/services/clock.ts the clock
+src/services/users.ts the directory, in memory
+src/services/audit.ts the audit trail
 ```
+
+The modules under `src/services` are plain code that the endpoints import.
+open-apiary knows nothing of them. The build writes a module that two
+routes import once, in a shared chunk, so the four user routes hold one
+directory.
 
 ## Build
 
@@ -27,9 +31,10 @@ src/services/audit.ts the audit trail, scoped to one call
 pnpm build
 ```
 
-The kit writes `.dist/index.mjs`, `.dist/index.d.mts`, and
-`.dist/openapi.json`. The default export of the module is the bundle. The
-Nuxt module takes the package name and mounts it:
+The kit writes `.dist/manifest.json`, `.dist/openapi.json`, one
+`.dist/routes/<id>.mjs` for each endpoint, and `.dist/index.mjs`, the
+bundle. The `exports` of `package.json` list them. The Nuxt module takes the
+package name and mounts one route for each endpoint:
 
 ```ts
 export default defineNuxtConfig({

@@ -88,7 +88,7 @@ const define =
  * ```ts
  * export default apiary
  *   .GET("/users/{id}", { path: z.object({ id: z.uuid() }) }, User)
- *   .handle(async (ctx, input) => ctx.use(Users).find(input.path.id))
+ *   .handle((_ctx, input) => users.find(input.path.id))
  *   .withScopes("users:read")
  *   .withTags("users");
  * ```

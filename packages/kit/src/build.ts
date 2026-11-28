@@ -10,8 +10,8 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { bundle } from "./bundle";
-import { FILENAME, OPENAPI } from "./constant";
-import { entry, entryPath } from "./emit";
+import { FILENAME, MANIFEST, OPENAPI } from "./constant";
+import { entry, entryPath, manifest } from "./emit";
 import { loadConfig } from "./load";
 import { derive } from "./openapi";
 import { scan } from "./scan";
@@ -47,8 +47,8 @@ const identity = async (
 /**
  * Validates a config, scans its source, and derives the OpenAPI document.
  * The function writes nothing. {@link build} takes the result to the
- * bundler. A consumer that wants the endpoints, the services, or the
- * document without a bundle, such as a framework module, calls this one.
+ * bundler. A consumer that wants the endpoints or the document without a
+ * bundle, such as a framework module, calls this one.
  *
  * @param config - The kit config.
  * @param options - The project root and the identity of the project.
@@ -67,7 +67,6 @@ export const generate = async (
   const openapi = derive(endpoints, config, options, root);
   return {
     endpoints,
-    services: found.services,
     openapi,
     root,
     outDir,
@@ -91,8 +90,9 @@ const list = async (dir: string, base = dir): Promise<string[]> => {
 
 /**
  * Runs the whole build. The function loads the config, generates the kit,
- * empties the output directory, writes the entry module, bundles it, and
- * writes the OpenAPI document beside the bundle. The CLI runs this function.
+ * empties the output directory, writes the entry module, bundles it and the
+ * route modules, and writes the manifest and the OpenAPI document beside
+ * them. The CLI runs this function.
  *
  * @param options - The root and the config path.
  */
@@ -110,6 +110,7 @@ export const build = async (options: BuildOptions = {}): Promise<Output> => {
   await writeFile(entryFile, entry(kit));
 
   await bundle(kit);
+  await writeFile(join(out, MANIFEST), json(manifest(kit)));
   await writeFile(join(out, OPENAPI), json(kit.openapi));
 
   return { outDir: kit.outDir, files: await list(out) };

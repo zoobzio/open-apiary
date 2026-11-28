@@ -1,44 +1,69 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
-import { apiary, Service } from "open-apiary";
+import type { BundleEntry } from "open-apiary";
+
+import { apiary, invoke } from "open-apiary";
 
 import { mockBundle, mockCaller } from "../src";
 
 const health = apiary
   .GET("/health", {}, z.object({ ok: z.literal(true) }))
-  .handle(() => ({ ok: true }));
+  .handle(() => ({ ok: true }))
+  .withTags("system");
 
-class Clock extends Service {
-  now(): number {
-    return 0;
-  }
-}
+const getUser = apiary
+  .GET("/users/{id}", { path: z.object({ id: z.string() }) }, z.string())
+  .handle((_ctx, input) => input.path.id)
+  .withScopes("users:read")
+  .withStatus(203);
+
+/** The data of a bundle entry: the entry less its loader. */
+const data = ({ load: _load, ...rest }: BundleEntry) => rest;
 
 describe("mockBundle", () => {
-  it("keeps the endpoints and fills the rest with defaults", () => {
-    const bundle = mockBundle({ getHealth: health });
-    expect(bundle.endpoints.getHealth).toBe(health);
-    expect(bundle.services).toEqual([]);
-    expect(bundle.openapi).toEqual({ openapi: "3.1.0", paths: {} });
+  it("makes one entry for each endpoint, with its data", () => {
+    const bundle = mockBundle({ getHealth: health, getUsersById: getUser });
+    const first = data(bundle.endpoints.getHealth);
+    const second = data(bundle.endpoints.getUsersById);
+    expect(first).toEqual({
+      id: "getHealth",
+      method: "GET",
+      route: "/health",
+      status: 200,
+      scopes: [],
+      tags: ["system"],
+    });
+    expect(second).toEqual({
+      id: "getUsersById",
+      method: "GET",
+      route: "/users/{id}",
+      status: 203,
+      scopes: ["users:read"],
+      tags: [],
+    });
   });
 
-  it("passes the services and the document through", () => {
-    const openapi = { openapi: "3.1.0", info: { title: "t" }, paths: {} };
-    const bundle = mockBundle(
-      { getHealth: health },
-      { services: [Clock], openapi },
+  it("loads the endpoint as a route module", async () => {
+    const bundle = mockBundle({ getHealth: health });
+    const module = await bundle.endpoints.getHealth.load();
+    expect(module.default).toBe(health);
+  });
+
+  it("types the loaded endpoint, so invoke types the body", async () => {
+    const bundle = mockBundle({ getUsersById: getUser });
+    const { default: endpoint } = await bundle.endpoints.getUsersById.load();
+    const { body } = await invoke(
+      endpoint,
+      { path: { id: "7" } },
+      mockCaller(["users:read"]),
     );
-    expect(bundle.services).toEqual([Clock]);
-    expect(bundle.openapi).toBe(openapi);
+    expectTypeOf(body).toEqualTypeOf<string>();
+    expect(body).toBe("7");
   });
 
   it("makes a bundle with no endpoints", () => {
-    expect(mockBundle({})).toEqual({
-      endpoints: {},
-      services: [],
-      openapi: { openapi: "3.1.0", paths: {} },
-    });
+    expect(mockBundle({})).toEqual({ endpoints: {} });
   });
 });
 

@@ -1,13 +1,17 @@
 # open-apiary
 
-open-apiary is a toolkit for a headless API service. You write endpoints
-and services as TypeScript modules. A build kit turns them into a bundle
-with an OpenAPI document. A runtime service runs the bundle: it checks the
-scopes, validates the input and the output, and resolves the services. A
-framework integration maps HTTP onto it.
+open-apiary is a toolkit for a headless API. You write endpoints as
+TypeScript modules. A build kit turns them into a package: one module for
+each route, a manifest of the routes, and an OpenAPI document. A framework
+integration reads the manifest and hosts each route on its own, so a route
+holds the code of its endpoint and nothing of the others.
 
-This repo contains the authoring library, the runtime, the build kit, a
-Nuxt module, and an example API package.
+open-apiary does three things: it manages the routes, it validates what an
+endpoint takes and what it returns, and it writes the document. The code of
+a handler is yours. It gets what it needs by import.
+
+This repo contains the authoring library, the runtime, the build kit, an h3
+integration, a Nuxt module, and an example API package.
 
 ## Anatomy
 
@@ -20,36 +24,19 @@ import { apiary } from "open-apiary";
 import { z } from "zod";
 
 import { User } from "../schemas";
-import Users from "../services/users";
+import { users } from "../services/users";
 
 export default apiary
   .GET("/users/{id}", { path: z.object({ id: z.uuid() }) }, User)
-  .handle((ctx, input) => ctx.use(Users).find(input.path.id))
+  .handle((_ctx, input) => users.find(input.path.id))
   .withScopes("users:read")
   .withTags("users")
   .withSpec({ summary: "Get a user" });
 ```
 
-A service is the default export of a module too. It extends `Service`. A
-handler gets one with `ctx.use(TheClass)`. A service gets another with
-`this.use(TheClass)`. A `singleton` is made at start. A `scoped` service is
-made for one call:
-
-```ts
-import { Service } from "open-apiary";
-
-import Clock from "./clock";
-
-export default class Users extends Service {
-  private readonly clock = this.use(Clock);
-  find(id: string) {
-    /* ... */
-  }
-}
-```
-
 The folder structure means nothing. `apiary.config.ts` names the source
-directory, and the kit imports every module under it:
+directory, and the kit imports every module under it. A module whose
+default export is an endpoint becomes a route:
 
 ```ts
 import { defineConfig } from "@open-apiary/kit";
@@ -71,27 +58,36 @@ export default defineConfig({
 apiary build
 ```
 
-The build writes `index.mjs`, `index.d.mts`, and `openapi.json`. The default
-export of the module is the bundle. The runtime takes it:
+The build writes:
 
-```ts
-import bundle from "@acme/api";
-import { makeApiary } from "open-apiary";
-
-const api = makeApiary(bundle);
-await api.start();
-
-const { status, body } = await api.invoke(
-  "getUsersById",
-  { path: { id } },
-  { scopes: ["users:read"] },
-);
+```
+.dist/
+  manifest.json      the data of each endpoint: id, method, route, status, scopes, tags
+  routes/<id>.mjs    one module for each endpoint
+  _chunks/*.mjs      the code that two or more routes share
+  index.mjs          the bundle: the data of the manifest, and a lazy import of each route
+  openapi.json       the OpenAPI document
 ```
 
-`invoke` checks the scopes of the caller, parses each part of the input,
-runs the handler, and parses the output. Each failure is an `ApiaryError`
-with a status. The body is typed from the output validator. The service
-does no HTTP. The Nuxt module does:
+Each module has a declaration beside it. The package exports them:
+
+```json
+{
+  "exports": {
+    ".": { "types": "./.dist/index.d.mts", "import": "./.dist/index.mjs" },
+    "./routes/*": {
+      "types": "./.dist/routes/*.d.mts",
+      "import": "./.dist/routes/*.mjs"
+    },
+    "./manifest.json": "./.dist/manifest.json",
+    "./openapi.json": "./.dist/openapi.json"
+  }
+}
+```
+
+A framework with a build step reads the manifest. The Nuxt module registers
+one lazy server handler for each entry, and Nitro splits the server by
+route:
 
 ```ts
 export default defineNuxtConfig({
@@ -100,15 +96,42 @@ export default defineNuxtConfig({
 });
 ```
 
-It serves `/api/openapi.json`, `/api/docs` with Scalar, and delegates
-`/api/**` to the service.
+It serves each endpoint under `/api`, `/api/openapi.json`, and `/api/docs`
+with Scalar.
+
+A server with no build step takes the bundle. Each route loads its module
+at its first request:
+
+```ts
+import bundle from "@acme/api";
+import document from "@acme/api/openapi.json" with { type: "json" };
+import { createApiaryRouter } from "@open-apiary/h3";
+
+app.use(createApiaryRouter(bundle, { base: "/api", document }));
+```
+
+Under both is `invoke`. It takes one endpoint and holds no state. It checks
+the scopes of the caller, parses each part of the input, runs the handler,
+and parses the output. Each failure is an `ApiaryError` with a status. The
+body is typed from the output validator:
+
+```ts
+import getUser from "@acme/api/routes/getUsersById";
+import { invoke } from "open-apiary";
+
+const { status, body } = await invoke(
+  getUser,
+  { path: { id } },
+  { scopes: ["users:read"] },
+);
+```
 
 ## Workspace
 
 | Directory                        | Contents                                                         |
 | -------------------------------- | ---------------------------------------------------------------- |
 | [`packages`](./packages)         | The authoring library, the runtime, the build kit, and the mocks |
-| [`integrations`](./integrations) | The Nuxt module                                                  |
+| [`integrations`](./integrations) | The h3 integration and the Nuxt module                           |
 | [`examples`](./examples)         | An API package that the kit builds                               |
 
 ## Development

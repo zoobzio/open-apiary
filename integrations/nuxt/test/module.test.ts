@@ -1,10 +1,13 @@
+import type { Manifest } from "open-apiary";
 import type { ModuleOptions } from "../src/module";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const kit = vi.hoisted(() => ({
   addServerHandler: vi.fn(),
-  addServerPlugin: vi.fn(),
   addServerTemplate: vi.fn(),
   createResolver: vi.fn(() => ({ resolve: (p: string) => `/resolved/${p}` })),
 }));
@@ -14,7 +17,7 @@ vi.mock("@nuxt/kit", () => ({
   ...kit,
 }));
 
-import module, { normalizeBase } from "../src/module";
+import module, { normalizeBase, routeSource, routesOf } from "../src/module";
 
 /** The definition that the mocked `defineNuxtModule` hands back. */
 interface ModuleDef {
@@ -24,8 +27,82 @@ interface ModuleDef {
 }
 const mod = module as unknown as ModuleDef;
 
-/** A stand-in for the Nuxt instance. The module reads nothing from it. */
-const nuxt = {};
+/** The manifest of the package of the tests. */
+const MANIFEST: Manifest = {
+  endpoints: [
+    {
+      id: "getHealth",
+      method: "GET",
+      route: "/health",
+      status: 200,
+      scopes: [],
+      tags: [],
+    },
+    {
+      id: "getUsersById",
+      method: "GET",
+      route: "/users/{id}",
+      status: 200,
+      scopes: ["users:read"],
+      tags: ["users"],
+    },
+    {
+      id: "postUsers",
+      method: "POST",
+      route: "/users",
+      status: 201,
+      scopes: ["users:write"],
+      tags: ["users"],
+    },
+  ],
+};
+
+/** The OpenAPI document of the package of the tests. */
+const DOCUMENT = { openapi: "3.1.0", paths: {} };
+
+/**
+ * The root of an app with packages under `node_modules`, as `apiary build`
+ * would leave them:
+ *
+ * - `@acme/api` has a manifest and a document, and exports both.
+ * - `@acme/unbuilt` exports both, and has neither.
+ * - `@acme/broken` has a manifest that is not one.
+ */
+const ROOT = mkdtempSync(join(tmpdir(), "open-apiary-nuxt-"));
+
+const install = (name: string, files: Record<string, string>): void => {
+  const dir = join(ROOT, "node_modules", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({
+      name,
+      type: "module",
+      exports: {
+        "./manifest.json": "./manifest.json",
+        "./openapi.json": "./openapi.json",
+      },
+    }),
+  );
+  for (const [file, text] of Object.entries(files)) {
+    writeFileSync(join(dir, file), text);
+  }
+};
+
+install("@acme/api", {
+  "manifest.json": JSON.stringify(MANIFEST),
+  "openapi.json": JSON.stringify(DOCUMENT),
+});
+install("@acme/unbuilt", {});
+install("@acme/broken", {
+  "manifest.json": JSON.stringify({ routes: [] }),
+  "openapi.json": JSON.stringify(DOCUMENT),
+});
+
+afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+
+/** A stand-in for the Nuxt instance. The module reads the root of the app. */
+const nuxt = { options: { rootDir: ROOT } };
 
 /** The registered server template with the filename, or `undefined`. */
 const template = (filename: string) => {
@@ -69,6 +146,64 @@ describe("normalizeBase", () => {
   });
 });
 
+describe("routesOf", () => {
+  it("makes one handler for each endpoint, in the order of the manifest", () => {
+    expect(routesOf(MANIFEST, "@acme/api", "/api")).toEqual([
+      {
+        id: "getHealth",
+        route: "/api/health",
+        method: "get",
+        handler: "#open-apiary/routes/getHealth.mjs",
+        module: "@acme/api/routes/getHealth",
+      },
+      {
+        id: "getUsersById",
+        route: "/api/users/:id",
+        method: "get",
+        handler: "#open-apiary/routes/getUsersById.mjs",
+        module: "@acme/api/routes/getUsersById",
+      },
+      {
+        id: "postUsers",
+        route: "/api/users",
+        method: "post",
+        handler: "#open-apiary/routes/postUsers.mjs",
+        module: "@acme/api/routes/postUsers",
+      },
+    ]);
+  });
+
+  it("puts the routes at the root for an empty base", () => {
+    expect(
+      routesOf(MANIFEST, "@acme/api", "").map((route) => route.route),
+    ).toEqual(["/health", "/users/:id", "/users"]);
+  });
+
+  it("makes nothing for an empty manifest", () => {
+    expect(routesOf({ endpoints: [] }, "@acme/api", "/api")).toEqual([]);
+  });
+});
+
+describe("routeSource", () => {
+  it("imports one route module and wraps its endpoint", () => {
+    expect(routeSource("@acme/api/routes/getHealth", "/rt/route")).toBe(
+      [
+        'import { defineApiaryRoute } from "/rt/route";',
+        'import endpoint from "@acme/api/routes/getHealth";',
+        "",
+        "export default defineApiaryRoute(endpoint);",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("escapes the specifiers", () => {
+    expect(routeSource('a"b/routes/x', "/rt/route")).toContain(
+      'import endpoint from "a\\"b/routes/x";',
+    );
+  });
+});
+
 describe("the module", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -94,12 +229,61 @@ describe("the module", () => {
     expect(kit.addServerHandler).not.toHaveBeenCalled();
   });
 
-  it("writes a bundle template that re-exports the package", () => {
-    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
-    expect(kit.addServerTemplate).toHaveBeenCalledTimes(2);
-    expect(template("#open-apiary/bundle")!.getContents()).toBe(
-      'export { default } from "@acme/api";\n',
+  it("rejects a package that does not resolve from the app", () => {
+    expect(() => mod.setup({ package: "@acme/absent" }, nuxt)).toThrow(
+      /cannot resolve `@acme\/absent\/manifest\.json`/,
     );
+    expect(kit.addServerHandler).not.toHaveBeenCalled();
+  });
+
+  it("rejects a package that was not built, and says what to do", () => {
+    expect(() => mod.setup({ package: "@acme/unbuilt" }, nuxt)).toThrow(
+      /Run `apiary build` in the package, and list `\.\/manifest\.json` in its `exports`/,
+    );
+  });
+
+  it("rejects a manifest that is not one", () => {
+    expect(() => mod.setup({ package: "@acme/broken" }, nuxt)).toThrow(
+      /is not a manifest/,
+    );
+    expect(kit.addServerHandler).not.toHaveBeenCalled();
+  });
+
+  it("registers one lazy handler for each endpoint, under its method and route", () => {
+    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
+    expect(handlers()).toEqual([
+      ["/api/openapi.json", "get", "/resolved/./runtime/openapi"],
+      ["/api/docs", "get", "/resolved/./runtime/docs"],
+      ["/api/health", "get", "#open-apiary/routes/getHealth.mjs"],
+      ["/api/users/:id", "get", "#open-apiary/routes/getUsersById.mjs"],
+      ["/api/users", "post", "#open-apiary/routes/postUsers.mjs"],
+      ["/api/**", undefined, "/resolved/./runtime/missing"],
+    ]);
+    for (const [options] of kit.addServerHandler.mock.calls) {
+      expect(options.lazy).toBe(true);
+    }
+  });
+
+  it("writes one virtual module for each route, over the route module of the package", () => {
+    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
+    for (const id of ["getHealth", "getUsersById", "postUsers"]) {
+      expect(template(`#open-apiary/routes/${id}.mjs`)!.getContents()).toBe(
+        routeSource(`@acme/api/routes/${id}`, "/resolved/./runtime/route"),
+      );
+    }
+  });
+
+  it("imports the package in no other module, so no route holds another", () => {
+    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
+    const importing = kit.addServerTemplate.mock.calls
+      .map((call): { filename: string; getContents: () => string } => call[0])
+      .filter((entry) => entry.getContents().includes('"@acme/api'))
+      .map((entry) => entry.filename);
+    expect(importing).toEqual([
+      "#open-apiary/routes/getHealth.mjs",
+      "#open-apiary/routes/getUsersById.mjs",
+      "#open-apiary/routes/postUsers.mjs",
+    ]);
   });
 
   it("writes an options template that holds the base", () => {
@@ -109,21 +293,11 @@ describe("the module", () => {
     );
   });
 
-  it("registers the server plugin from the runtime", () => {
+  it("writes a document template that holds the document of the package", () => {
     mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
-    expect(kit.addServerPlugin).toHaveBeenCalledTimes(1);
-    expect(kit.addServerPlugin).toHaveBeenCalledWith(
-      "/resolved/./runtime/plugin",
+    expect(template("#open-apiary/openapi")!.getContents()).toBe(
+      `export default ${JSON.stringify(DOCUMENT)};\n`,
     );
-  });
-
-  it("registers the document, the docs, and the delegate under the base", () => {
-    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
-    expect(handlers()).toEqual([
-      ["/api/openapi.json", "get", "/resolved/./runtime/openapi"],
-      ["/api/docs", "get", "/resolved/./runtime/docs"],
-      ["/api/**", undefined, "/resolved/./runtime/delegate"],
-    ]);
   });
 
   it("falls back to /api when no base is given", () => {
@@ -131,6 +305,9 @@ describe("the module", () => {
     expect(handlers().map(([route]) => route)).toEqual([
       "/api/openapi.json",
       "/api/docs",
+      "/api/health",
+      "/api/users/:id",
+      "/api/users",
       "/api/**",
     ]);
     expect(template("#open-apiary/options")!.getContents()).toContain('"/api"');
@@ -140,33 +317,24 @@ describe("the module", () => {
     for (const base of ["api/", "/api/", "api"]) {
       vi.clearAllMocks();
       mod.setup({ package: "@acme/api", base }, nuxt);
-      expect(handlers().map(([route]) => route)).toEqual([
-        "/api/openapi.json",
-        "/api/docs",
-        "/api/**",
-      ]);
+      expect(handlers()[2]?.[0]).toBe("/api/health");
       expect(template("#open-apiary/options")!.getContents()).toBe(
         'export const base = "/api";\n',
       );
     }
   });
 
-  it("mounts at the root when the base is a slash", () => {
+  it("mounts at the root when the base is a slash, with no catch-all over the pages", () => {
     mod.setup({ package: "@acme/api", base: "/" }, nuxt);
     expect(handlers().map(([route]) => route)).toEqual([
       "/openapi.json",
       "/docs",
-      "/**",
+      "/health",
+      "/users/:id",
+      "/users",
     ]);
     expect(template("#open-apiary/options")!.getContents()).toBe(
       'export const base = "";\n',
-    );
-  });
-
-  it("escapes the package name in the bundle template", () => {
-    mod.setup({ package: 'a"b', base: "/api" }, nuxt);
-    expect(template("#open-apiary/bundle")!.getContents()).toBe(
-      'export { default } from "a\\"b";\n',
     );
   });
 });

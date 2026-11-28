@@ -1,8 +1,2 @@
-import { Service } from "@open-apiary/schema";
-
-/** The clock of the API. */
-export default class Clock extends Service {
-  now(): Date {
-    return new Date();
-  }
-}
+/** The time of the server. A plain module: the kit knows nothing of it. */
+export const now = (): Date => new Date();

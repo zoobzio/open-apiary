@@ -3,7 +3,7 @@ import type { Found } from "./types";
 import { readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 
-import { isEndpoint, isService, DEFINITION } from "@open-apiary/schema";
+import { isEndpoint, DEFINITION } from "@open-apiary/schema";
 import { createJiti } from "jiti";
 
 import { EXTENSIONS } from "./constant";
@@ -40,24 +40,21 @@ export const walk = async (dir: string): Promise<string[]> => {
 };
 
 /**
- * Imports every source file under a directory and sorts the default exports.
- * A default export that is an endpoint joins `endpoints`. One that is a
- * service class joins `services`. Every other file is ignored. The function
- * imports through jiti, so a TypeScript file needs no build. An error that a
- * file throws while it runs reaches the caller.
+ * Imports every source file under a directory and keeps the default exports
+ * that are endpoints. Every other file is ignored. The function imports
+ * through jiti, so a TypeScript file needs no build. An error that a file
+ * throws while it runs reaches the caller.
  *
  * @param source - The absolute source directory.
  */
 export const scan = async (source: string): Promise<Found> => {
   const jiti = createJiti(import.meta.url, { moduleCache: false });
-  const found: Found = { endpoints: [], services: [], files: [] };
+  const found: Found = { endpoints: [], files: [] };
   for (const file of await walk(source)) {
     found.files.push(file);
     const value = await jiti.import<unknown>(file, { default: true });
     if (isEndpoint(value)) {
       found.endpoints.push({ file, definition: value[DEFINITION] });
-    } else if (isService(value)) {
-      found.services.push({ file, service: value });
     }
   }
   return found;

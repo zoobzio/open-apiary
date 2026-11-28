@@ -3,11 +3,10 @@ import type { Found, Identified, KitConfig } from "./types";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 
-import { serviceId } from "@open-apiary/schema";
+import { operationId } from "@open-apiary/schema";
 
 import { OUT_DIR } from "./constant";
 import { InvalidConfigError, InvalidSourceError } from "./error";
-import { identify } from "./identify";
 import { params } from "./route";
 import { record } from "./util";
 
@@ -91,16 +90,36 @@ const same = (a: readonly string[], b: readonly string[]): boolean => {
 };
 
 /**
+ * An operation id that can name a file. The id of an endpoint is the name of
+ * its route module, and the last part of the import specifier of it.
+ */
+const FILE_SAFE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * The shape of a route: the route with the name of each parameter removed.
+ * `/users/{id}` and `/users/{userId}` have one shape, and a router cannot
+ * tell them apart.
+ */
+const shape = (route: string): string =>
+  route
+    .split("/")
+    .map((segment) => (/^\{[^{}/]+\}$/.test(segment) ? "{}" : segment))
+    .join("/");
+
+/**
  * Checks what the scan found against the rules of the kit and assigns each
  * endpoint its operation id. The rules are:
  *
  * - Every endpoint has a handler.
- * - No two endpoints share a method and a route.
+ * - No two endpoints share a method and a route. Two routes that differ only
+ *   in the name of a parameter count as one.
  * - The `path` validator of an endpoint has one member for each parameter of
  *   the route, and no other.
- * - No two endpoints share an operation id.
+ * - An operation id has only letters, digits, `_`, and `-`, because it names
+ *   the route module of the endpoint.
+ * - No two endpoints share an operation id. The case of the letters does not
+ *   count, because a file system may ignore it.
  * - An endpoint with scopes requires `security` in the config.
- * - No two services share an id.
  *
  * @param found - What the scan found.
  * @param config - The config.
@@ -116,7 +135,7 @@ export const validateSource = (
   const issues: string[] = [];
   const at = (file: string): string => relative(root, file);
 
-  const routes = new Map<string, string>();
+  const routes = new Map<string, { route: string; where: string }>();
   const ids = new Map<string, string>();
   const identified: Identified[] = [];
 
@@ -128,12 +147,16 @@ export const validateSource = (
       issues.push(`${where}: the endpoint has no handler — call .handle()`);
     }
 
-    const key = `${definition.method} ${definition.route}`;
+    const key = `${definition.method} ${shape(definition.route)}`;
     const other = routes.get(key);
     if (other !== undefined) {
-      issues.push(`${where}: ${key} is also defined in ${other}`);
+      issues.push(
+        other.route === definition.route
+          ? `${where}: ${definition.method} ${definition.route} is also defined in ${other.where}`
+          : `${where}: ${definition.method} ${definition.route} matches the same requests as ${other.route} in ${other.where}`,
+      );
     } else {
-      routes.set(key, where);
+      routes.set(key, { route: definition.route, where });
     }
 
     const expected = params(definition.route);
@@ -144,18 +167,19 @@ export const validateSource = (
       );
     }
 
-    const spec = definition.spec.operationId;
-    const id =
-      typeof spec === "string" && spec !== ""
-        ? spec
-        : identify(definition.method, definition.route);
-    const holder = ids.get(id);
+    const id = operationId(definition);
+    if (!FILE_SAFE.test(id)) {
+      issues.push(
+        `${where}: the operation id "${id}" names the route module, so it can only have letters, digits, "_", and "-"`,
+      );
+    }
+    const holder = ids.get(id.toLowerCase());
     if (holder !== undefined) {
       issues.push(
         `${where}: the operation id "${id}" is also used by ${holder}`,
       );
     } else {
-      ids.set(id, where);
+      ids.set(id.toLowerCase(), where);
     }
 
     if (definition.scopes.length > 0 && config.security === undefined) {
@@ -165,19 +189,6 @@ export const validateSource = (
     }
 
     identified.push({ ...endpoint, id });
-  }
-
-  const services = new Map<string, string>();
-  for (const { file, service } of found.services) {
-    const id = serviceId(service);
-    const holder = services.get(id);
-    if (holder !== undefined) {
-      issues.push(
-        `${at(file)}: the service id "${id}" is also used by ${holder}`,
-      );
-    } else {
-      services.set(id, at(file));
-    }
   }
 
   if (issues.length > 0) {

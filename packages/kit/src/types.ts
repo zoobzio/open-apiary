@@ -1,4 +1,4 @@
-import type { AnyDefinition, ServiceClass } from "@open-apiary/schema";
+import type { AnyDefinition } from "@open-apiary/schema";
 
 /**
  * The parts of an OpenAPI document that a config sets. The kit merges the
@@ -25,9 +25,9 @@ export interface KitConfig {
   /**
    * The directory of the source, relative to the project root. The kit
    * imports every `.ts`, `.mts`, `.js`, and `.mjs` file under it. A file
-   * whose default export is an endpoint or a service class joins the bundle.
-   * Every other file is ignored. The structure of the directory means
-   * nothing.
+   * whose default export is an endpoint becomes a route module. Every other
+   * file is ignored, and reaches the output only through the imports of an
+   * endpoint. The structure of the directory means nothing.
    */
   source: string;
 
@@ -61,19 +61,9 @@ export interface FoundEndpoint {
   definition: AnyDefinition;
 }
 
-/** One service that the scan found. */
-export interface FoundService {
-  /** The absolute path of the file. */
-  file: string;
-
-  /** The service class. */
-  service: ServiceClass;
-}
-
 /** What the scan found in the source. */
 export interface Found {
   endpoints: FoundEndpoint[];
-  services: FoundService[];
 
   /** The absolute path of every file that the scan imported. */
   files: string[];
@@ -86,15 +76,12 @@ export interface Identified extends FoundEndpoint {
 
 /**
  * The validated form of a build. The emitters read it. A consumer that holds
- * the endpoints and the services of a bundle, such as a framework module,
- * can build one and emit the same modules that the CLI writes.
+ * the endpoints of a package, such as a framework module, can build one and
+ * emit the same modules that the CLI writes.
  */
 export interface Kit {
   /** The endpoints, in id order. */
   endpoints: Identified[];
-
-  /** The services, in file order. */
-  services: FoundService[];
 
   /** The OpenAPI document. */
   openapi: Record<string, unknown>;

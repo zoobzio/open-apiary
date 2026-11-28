@@ -1,21 +1,14 @@
 import type { Caller } from "open-apiary";
 
-import { Service } from "open-apiary";
+const notes: string[] = [];
 
-/**
- * The audit trail of one call. A scoped service: each call gets its own
- * instance, and the instance is disposed when the call ends.
- */
-export default class Audit extends Service {
-  static override readonly lifetime = "scoped";
-
-  private readonly notes: string[] = [];
-
+/** The audit trail of the API, in memory. */
+export const audit = {
   note(caller: Caller, action: string): void {
-    this.notes.push(`${String(caller.subject ?? "anonymous")}: ${action}`);
-  }
+    notes.push(`${String(caller.subject ?? "anonymous")}: ${action}`);
+  },
 
   trail(): readonly string[] {
-    return this.notes;
-  }
-}
+    return notes;
+  },
+};

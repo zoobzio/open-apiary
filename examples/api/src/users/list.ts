@@ -2,7 +2,7 @@ import { apiary } from "open-apiary";
 import { z } from "zod";
 
 import { User } from "../schemas";
-import Users from "../services/users";
+import { users } from "../services/users";
 
 /** Lists the users. `limit` caps the count. */
 export default apiary
@@ -15,7 +15,7 @@ export default apiary
     },
     z.array(User),
   )
-  .handle((ctx, input) => ctx.use(Users).list().slice(0, input.query.limit))
+  .handle((_ctx, input) => users.list().slice(0, input.query.limit))
   .withScopes("users:read")
   .withTags("users")
   .withSpec({ summary: "List users" });

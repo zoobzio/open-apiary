@@ -1,0 +1,24 @@
+{
+  "name": "@open-apiary/example-h3",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@open-apiary/example-api": "workspace:*",
+    "@open-apiary/h3": "workspace:*",
+    "h3": "catalog:",
+    "open-apiary": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

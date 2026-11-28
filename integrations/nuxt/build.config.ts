@@ -15,7 +15,6 @@ export default defineBuildConfig({
       type: "transform",
       input: "./src/runtime",
       outDir: ".dist/runtime",
-      dts: (file) => !file.endsWith("plugin.ts"),
     },
   ],
   hooks: {

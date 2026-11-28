@@ -13,6 +13,12 @@ export const ENTRY = "index.ts";
 /** The OpenAPI document that a build writes beside the bundle. */
 export const OPENAPI = "openapi.json";
 
+/** The file name of the manifest in the output directory. */
+export const MANIFEST = "manifest.json";
+
+/** The directory of the route modules in the output directory. */
+export const ROUTES = "routes";
+
 /** The version of the OpenAPI specification that the kit writes. */
 export const OPENAPI_VERSION = "3.1.0";
 

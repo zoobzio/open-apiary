@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { DEFINITION, isEndpoint, isService } from "@open-apiary/schema";
+import { DEFINITION, isEndpoint } from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 
 import { scan, walk } from "../src/scan";
@@ -61,23 +61,13 @@ describe("scan", () => {
     }
   });
 
-  it("keeps the default exports that are service classes", async () => {
-    const found = await scan(SOURCE);
-    expect(found.services.map((service) => service.file)).toEqual([
-      join(SOURCE, "services/clock.ts"),
-    ]);
-    expect(isService(found.services[0]?.service)).toBe(true);
-    expect(found.services[0]?.service.name).toBe("Clock");
-  });
-
   it("ignores a module with no default export and one that exports a plain value", async () => {
     const found = await scan(SOURCE);
-    const kept = [...found.endpoints, ...found.services].map(
-      (item) => item.file,
-    );
+    const kept = found.endpoints.map((item) => item.file);
     expect(kept).not.toContain(join(SOURCE, "helpers.ts"));
     expect(kept).not.toContain(join(SOURCE, "config.ts"));
     expect(kept).not.toContain(join(SOURCE, "version.mjs"));
+    expect(kept).not.toContain(join(SOURCE, "services/clock.ts"));
   });
 
   it("lets an error a module throws reach the caller", async () => {

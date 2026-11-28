@@ -27,12 +27,3 @@ export const merge = (base: unknown, over: unknown): unknown => {
 export const json = (value: unknown): string => {
   return `${JSON.stringify(value, null, 2)}\n`;
 };
-
-/** Turns a string into PascalCase: `user-posts` becomes `UserPosts`. */
-export const pascal = (value: string): string => {
-  return value
-    .split(/[^A-Za-z0-9]+/)
-    .filter((part) => part !== "")
-    .map((part) => part[0]!.toUpperCase() + part.slice(1))
-    .join("");
-};

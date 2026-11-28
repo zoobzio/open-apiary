@@ -31,6 +31,7 @@
   },
   "dependencies": {
     "@nuxt/kit": "catalog:",
+    "@open-apiary/h3": "workspace:*",
     "h3": "catalog:",
     "open-apiary": "workspace:*"
   },

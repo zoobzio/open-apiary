@@ -1,12 +1,9 @@
 import type { User } from "../schemas";
 
-import { Service } from "open-apiary";
+import { clock } from "./clock";
 
-import Clock from "./clock";
-
-/** The user directory, in memory. A singleton: the data lives for the run. */
-export default class Users extends Service {
-  private readonly clock = this.use(Clock);
+/** The user directory, in memory. */
+class Users {
   private readonly users = new Map<string, User>();
 
   list(): User[] {
@@ -21,7 +18,7 @@ export default class Users extends Service {
     const user: User = {
       id: crypto.randomUUID(),
       ...input,
-      createdAt: this.clock.now().toISOString(),
+      createdAt: clock.now().toISOString(),
     };
     this.users.set(user.id, user);
     return user;
@@ -31,3 +28,10 @@ export default class Users extends Service {
     return this.users.delete(id);
   }
 }
+
+/**
+ * The one directory of the run. Four route modules import it. The build
+ * writes this module once, in a chunk that they share, so they all hold the
+ * same instance: a user that one route makes, another route finds.
+ */
+export const users = new Users();

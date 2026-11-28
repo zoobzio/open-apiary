@@ -1,15 +1,13 @@
 import type { Kit } from "../src/types";
 
 import { join } from "node:path";
-import { apiary, Service } from "@open-apiary/schema";
+import { apiary } from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { entry, entryPath } from "../src/emit";
-import { ROOT, identifiedOf, serviceOf } from "./helpers";
-
-class Clock extends Service {}
-class Users extends Service {}
+import { inputs } from "../src/bundle";
+import { entry, entryPath, manifest, routeName } from "../src/emit";
+import { ROOT, identifiedOf } from "./helpers";
 
 /** A validated build over the fake root, with files of each extension. */
 const kit: Kit = {
@@ -21,7 +19,9 @@ const kit: Kit = {
     identifiedOf(
       apiary
         .GET("/users/{id}", { path: z.object({ id: z.string() }) }, z.string())
-        .handle(() => ""),
+        .handle(() => "")
+        .withScopes("users:read")
+        .withTags("users"),
       "src/users/get.mjs",
     ),
     identifiedOf(
@@ -29,15 +29,53 @@ const kit: Kit = {
       "src/users/create.js",
     ),
   ],
-  services: [
-    serviceOf(Clock, "src/services/clock.ts"),
-    serviceOf(Users, "src/services/users.mts"),
-  ],
   openapi: { openapi: "3.1.0", info: { title: "T", version: "1" }, paths: {} },
   root: ROOT,
   outDir: ".dist",
   files: [],
 };
+
+describe("manifest", () => {
+  it("lists the data of each endpoint in order", () => {
+    expect(manifest(kit)).toEqual({
+      endpoints: [
+        {
+          id: "getUsers",
+          method: "GET",
+          route: "/users",
+          status: 200,
+          scopes: [],
+          tags: [],
+        },
+        {
+          id: "getUsersById",
+          method: "GET",
+          route: "/users/{id}",
+          status: 200,
+          scopes: ["users:read"],
+          tags: ["users"],
+        },
+        {
+          id: "postUsers",
+          method: "POST",
+          route: "/users",
+          status: 201,
+          scopes: [],
+          tags: [],
+        },
+      ],
+    });
+  });
+
+  it("holds nothing but JSON", () => {
+    const made = manifest(kit);
+    expect(JSON.parse(JSON.stringify(made))).toEqual(made);
+  });
+
+  it("is empty when nothing was found", () => {
+    expect(manifest({ ...kit, endpoints: [] })).toEqual({ endpoints: [] });
+  });
+});
 
 describe("entry", () => {
   const source = entry(kit);
@@ -50,49 +88,49 @@ describe("entry", () => {
     ).toBe(true);
   });
 
-  it("imports each file relative to the entry directory, in POSIX form", () => {
-    expect(source).toContain('import e0 from "../src/users/list";');
-    expect(source).toContain('import e1 from "../src/users/get.mjs";');
-    expect(source).toContain('import e2 from "../src/users/create.js";');
-    expect(source).toContain('import s0 from "../src/services/clock";');
-    expect(source).toContain('import s1 from "../src/services/users.mts";');
+  it("loads each file with a dynamic import, relative to the entry directory", () => {
+    expect(source).toContain('load: () => import("../src/users/list"),');
+    expect(source).toContain('load: () => import("../src/users/get.mjs"),');
+    expect(source).toContain('load: () => import("../src/users/create.js"),');
   });
 
-  it("keys the endpoints by id in order", () => {
+  it("has no static import", () => {
+    expect(source).not.toMatch(/^import /m);
+  });
+
+  it("keys the data of each endpoint by id", () => {
     expect(source).toContain(
       [
-        "export const endpoints = {",
-        '  "getUsers": e0,',
-        '  "getUsersById": e1,',
-        '  "postUsers": e2,',
-        "};",
+        '  "getUsersById": {',
+        '    id: "getUsersById",',
+        '    method: "GET",',
+        '    route: "/users/{id}",',
+        "    status: 200,",
+        '    scopes: ["users:read"],',
+        '    tags: ["users"],',
+        '    load: () => import("../src/users/get.mjs"),',
+        "  },",
       ].join("\n"),
     );
   });
 
-  it("lists the services in order", () => {
-    expect(source).toContain("export const services = [s0, s1];");
-  });
-
-  it("types the document as a record and inlines it", () => {
-    expect(source).toContain(
-      'export const openapi: Record<string, unknown> = {\n  "openapi": "3.1.0",',
+  it("keeps the endpoints in id order and types them as literals", () => {
+    const order = ['"getUsers": {', '"getUsersById": {', '"postUsers": {'].map(
+      (key) => source.indexOf(key),
     );
-    expect(source).toContain('"title": "T"');
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order.every((index) => index > 0)).toBe(true);
+    expect(source).toContain("\n} as const;\n");
   });
 
   it("default-exports the bundle and ends with a newline", () => {
-    expect(source).toContain(
-      "\nexport default { endpoints, services, openapi };\n",
-    );
-    expect(source.endsWith("\n")).toBe(true);
+    expect(source.endsWith("\nexport default { endpoints };\n")).toBe(true);
   });
 
-  it("writes empty collections when nothing was found", () => {
-    const empty = entry({ ...kit, endpoints: [], services: [] });
-    expect(empty).toContain("export const endpoints = {\n};");
-    expect(empty).toContain("export const services = [];");
-    expect(empty).not.toContain("import ");
+  it("writes an empty collection when nothing was found", () => {
+    const empty = entry({ ...kit, endpoints: [] });
+    expect(empty).toContain("export const endpoints = {\n} as const;");
+    expect(empty).not.toContain("import(");
   });
 
   it("prefixes a specifier that does not climb out", () => {
@@ -101,14 +139,30 @@ describe("entry", () => {
       endpoints: [
         identifiedOf(apiary.GET("/x", {}, z.string()), ".apiary/sub/x.ts"),
       ],
-      services: [],
     });
-    expect(flat).toContain('import e0 from "./sub/x";');
+    expect(flat).toContain('load: () => import("./sub/x"),');
   });
 });
 
 describe("entryPath", () => {
   it("is index.ts under .apiary", () => {
     expect(entryPath()).toBe(join(".apiary", "index.ts"));
+  });
+});
+
+describe("routeName", () => {
+  it("is the id under routes", () => {
+    expect(routeName("getUsersById")).toBe("routes/getUsersById");
+  });
+});
+
+describe("inputs", () => {
+  it("names the entry module index and each source file after its route", () => {
+    expect(inputs(kit)).toEqual({
+      index: join(ROOT, ".apiary", "index.ts"),
+      "routes/getUsers": join(ROOT, "src/users/list.ts"),
+      "routes/getUsersById": join(ROOT, "src/users/get.mjs"),
+      "routes/postUsers": join(ROOT, "src/users/create.js"),
+    });
   });
 });

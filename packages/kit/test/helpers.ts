@@ -1,22 +1,10 @@
-import type {
-  AnyDefinition,
-  AnyEndpoint,
-  ServiceClass,
-} from "@open-apiary/schema";
-import type {
-  Found,
-  FoundEndpoint,
-  FoundService,
-  Identified,
-  KitConfig,
-} from "../src/types";
+import type { AnyDefinition, AnyEndpoint } from "@open-apiary/schema";
+import type { Found, FoundEndpoint, Identified, KitConfig } from "../src/types";
 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DEFINITION } from "@open-apiary/schema";
-
-import { identify } from "../src/identify";
+import { DEFINITION, identify } from "@open-apiary/schema";
 
 /** The fixtures directory as a trailing-slash file URL. */
 export const FIXTURES = new URL("./fixtures/", import.meta.url);
@@ -61,20 +49,10 @@ export const identifiedOf = (
   return { ...found, id: id ?? identify(method, route) };
 };
 
-/** Makes a found service, as the scan would. `file` is relative to {@link ROOT}. */
-export const serviceOf = (
-  service: ServiceClass,
-  file: string,
-): FoundService => ({ file: join(ROOT, file), service });
-
-/** Makes a scan result from found endpoints and services. */
-export const foundOf = (
-  endpoints: FoundEndpoint[] = [],
-  services: FoundService[] = [],
-): Found => ({
+/** Makes a scan result from found endpoints. */
+export const foundOf = (endpoints: FoundEndpoint[] = []): Found => ({
   endpoints,
-  services,
-  files: [...endpoints, ...services].map((item) => item.file),
+  files: endpoints.map((item) => item.file),
 });
 
 /**

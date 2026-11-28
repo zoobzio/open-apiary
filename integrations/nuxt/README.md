@@ -1,7 +1,7 @@
 # @open-apiary/nuxt
 
-The Nuxt module for open-apiary. It mounts a bundle that `apiary build`
-produced.
+The Nuxt module for open-apiary. It mounts a package that `apiary build`
+produced, with one server route for each endpoint.
 
 ## Install
 
@@ -19,21 +19,30 @@ export default defineNuxtConfig({
 });
 ```
 
-- `package` names the package whose default export is the bundle.
+- `package` names the package that `apiary build` produced. It exports
+  `./manifest.json`, `./openapi.json`, and `./routes/*`.
 - `base` is the path the API mounts at. The default is `/api`.
 
-The module adds a server plugin and three handlers:
+The module reads the manifest of the package at build time and registers:
 
-- The plugin makes the service at start and stops it at close.
-- `GET <base>/openapi.json` serves the document of the bundle.
-- `GET <base>/docs` serves a Scalar page over it.
-- `<base>/**` delegates to the service. It matches the route, reads the
+- One lazy server handler for each endpoint, under its method and its
+  route: `GET /users/{id}` is `GET <base>/users/:id`. The handler imports
+  the route module of that endpoint and no other, so Nitro writes one chunk
+  for each route and loads it at the first request. The handler reads the
   path parameters, the query, the headers, and the body, and invokes the
   endpoint. An `ApiaryError` becomes a response with its status and body.
+- `GET <base>/openapi.json`, the document of the package.
+- `GET <base>/docs`, a Scalar page over it.
+- `<base>/**`, which answers 404 for a request that no endpoint takes. The
+  module leaves it out when the base is the root, where it would take the
+  pages of the app.
+
+The module reads the built package, so run `apiary build` before the build
+of the app, and again after a change of the API.
 
 ## The caller
 
-The delegate reads the caller from `event.context.apiary.caller`. A server
+Each handler reads the caller from `event.context.apiary.caller`. A server
 middleware sets it from the request:
 
 ```ts

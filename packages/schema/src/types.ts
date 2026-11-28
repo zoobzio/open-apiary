@@ -1,6 +1,5 @@
 import type { z } from "zod";
 import type { DEFINITION, METHODS } from "./constant";
-import type { Service, ServiceClass } from "./service";
 
 /** An HTTP method that `apiary` defines. */
 export type Method = (typeof METHODS)[number];
@@ -74,15 +73,6 @@ export interface Caller {
   readonly [key: string]: unknown;
 }
 
-/**
- * Resolves a service by its class. The class is the key and the type. A
- * singleton resolves to the one instance of the run. A scoped service
- * resolves to the one instance of the call.
- */
-export interface Resolver {
-  use<T extends Service>(service: ServiceClass<T>): T;
-}
-
 /** The endpoint of a call, as the context reports it. */
 export interface Operation {
   readonly id: string;
@@ -91,10 +81,10 @@ export interface Operation {
 }
 
 /**
- * The context of one call of a handler. `use` resolves a service. `caller` is
- * who calls. `endpoint` names the endpoint.
+ * The context of one call of a handler. `caller` is who calls. `endpoint`
+ * names the endpoint. A handler gets everything else by import.
  */
-export interface Context extends Resolver {
+export interface Context {
   readonly caller: Caller;
   readonly endpoint: Operation;
 }
@@ -202,22 +192,53 @@ export interface AnyEndpoint {
   readonly [DEFINITION]: AnyDefinition;
 }
 
-/** The endpoints of a bundle, by operation id. */
-export type Endpoints = { readonly [id: string]: AnyEndpoint };
-
 /**
- * What `apiary build` writes as the default export of the bundle. The core
- * runs it. `endpoints` has each endpoint by operation id. `services` has each
- * service class. `openapi` is the OpenAPI document.
+ * One endpoint as the manifest lists it. The members are data, with no
+ * validators and no handler, so a framework integration can read them at
+ * build time and register a route without a load of the endpoint.
  */
-export interface Bundle<E extends Endpoints = Endpoints> {
-  readonly endpoints: E;
-  readonly services: readonly ServiceClass[];
-  readonly openapi: Record<string, unknown>;
+export interface ManifestEntry {
+  readonly id: string;
+  readonly method: Method;
+  readonly route: Route;
+  readonly status: number;
+  readonly scopes: readonly string[];
+  readonly tags: readonly string[];
 }
 
-/** The output validator of an endpoint of a bundle, by operation id. */
-export type OutputSchema<
-  B extends Bundle,
-  K extends keyof B["endpoints"],
-> = B["endpoints"][K][typeof DEFINITION]["output"];
+/**
+ * What `apiary build` writes as `manifest.json`: every endpoint of the
+ * package, in id order. The route module of an entry is `routes/<id>.mjs`.
+ */
+export interface Manifest {
+  readonly endpoints: readonly ManifestEntry[];
+}
+
+/** A route module: its default export is the endpoint. */
+export interface RouteModule<E extends AnyEndpoint = AnyEndpoint> {
+  readonly default: E;
+}
+
+/**
+ * One endpoint of a bundle: its manifest entry, and `load`, which imports
+ * its route module. Nothing of the endpoint loads before the first `load`.
+ */
+export interface BundleEntry<
+  E extends AnyEndpoint = AnyEndpoint,
+> extends ManifestEntry {
+  load(): Promise<RouteModule<E>>;
+}
+
+/**
+ * What `apiary build` writes as the default export of the package: each
+ * endpoint by operation id, as data and a loader. A server with no build
+ * step registers one lazy route for each entry.
+ */
+export interface Bundle {
+  readonly endpoints: { readonly [id: string]: BundleEntry };
+}
+
+/** The value that validates as the output of an endpoint. */
+export type OutputOfEndpoint<E extends AnyEndpoint> = z.output<
+  E[typeof DEFINITION]["output"]
+>;

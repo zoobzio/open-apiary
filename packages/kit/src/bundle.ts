@@ -4,15 +4,37 @@ import { join } from "node:path";
 
 import { build as obuild } from "obuild";
 
-import { entryPath } from "./emit";
+import { entryPath, routeName } from "./emit";
 
 /**
- * Bundles the entry module with obuild, which runs rolldown. The bundle is
- * `index.mjs` under the output directory, with `index.d.mts` beside it. The
- * dependencies of the `package.json` of the project stay external, so the
- * bundle imports `open-apiary` and `zod` at runtime. Every other import is
- * bundled. The input is named `index`, so the output takes that name and not
- * the path of the entry module.
+ * The inputs of the bundler, by output name. `index` is the entry module.
+ * `routes/<id>` is the source file of one endpoint.
+ */
+export const inputs = (kit: Kit): { [name: string]: string } => {
+  const map: { [name: string]: string } = {
+    index: join(kit.root, entryPath()),
+  };
+  for (const endpoint of kit.endpoints) {
+    map[routeName(endpoint.id)] = endpoint.file;
+  }
+  return map;
+};
+
+/**
+ * Bundles a build with obuild, which runs rolldown. The inputs are the entry
+ * module and the source file of each endpoint, so the output has:
+ *
+ * - `index.mjs`, the bundle. It holds the data of each endpoint and one
+ *   dynamic import for each route module.
+ * - `routes/<id>.mjs`, one module for each endpoint. Its default export is
+ *   the endpoint.
+ * - `_chunks/*.mjs`, the code that two or more route modules import. The
+ *   bundler writes each shared module once, so the route modules that import
+ *   it share one instance at runtime.
+ *
+ * Each module has a declaration beside it. The dependencies of the
+ * `package.json` of the project stay external, so the output imports
+ * `open-apiary` and `zod` at runtime. Every other import is bundled.
  *
  * @param kit - The validated build.
  */
@@ -29,10 +51,11 @@ export const bundle = async (kit: Kit): Promise<void> => {
       },
     ],
     hooks: {
-      // obuild names the output after the path of the input. The hook sets
-      // the one input under the name `index`, so the output is `index.mjs`.
+      // obuild names an output after the path of its input. The hook sets
+      // the inputs by name, so the outputs are `index.mjs` and
+      // `routes/<id>.mjs`, whatever the layout of the source.
       rolldownConfig: (config) => {
-        config.input = { index: join(kit.root, entryPath()) };
+        config.input = inputs(kit);
       },
     },
   });

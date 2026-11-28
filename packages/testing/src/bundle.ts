@@ -1,42 +1,51 @@
-import type { AnyEndpoint, Bundle, Caller, ServiceClass } from "open-apiary";
+import type { AnyEndpoint, BundleEntry, Caller } from "open-apiary";
 
-/** The options of {@link mockBundle}: the services and the OpenAPI document. */
-export interface BundleOptions {
-  /** The service classes. Defaults to none. */
-  services?: readonly ServiceClass[];
+import { DEFINITION } from "open-apiary";
 
-  /** The OpenAPI document. Defaults to an empty document. */
-  openapi?: Record<string, unknown>;
+/** The bundle that {@link mockBundle} makes: one entry for each endpoint, typed by it. */
+export interface MockBundle<E extends { readonly [id: string]: AnyEndpoint }> {
+  readonly endpoints: { readonly [K in keyof E]: BundleEntry<E[K]> };
 }
 
 /**
- * Makes a bundle by hand, with no build. A test writes the endpoints by
- * operation id and names the services. The result is what `apiary build`
- * would write, less the inferred OpenAPI document.
+ * Makes a bundle from endpoints, in the shape that `apiary build` writes as
+ * the default export of a package. Each key is the operation id. Each entry
+ * has the data of its endpoint and a `load` that resolves to the endpoint as
+ * a route module, so a test can hand it to an integration with no build.
  *
  * ```ts
- * const bundle = mockBundle({ getHealth: health }, { services: [Clock] });
+ * const bundle = mockBundle({ getHealth: health });
+ * const { default: endpoint } = await bundle.endpoints.getHealth.load();
  * ```
  *
- * @param endpoints - The endpoints by operation id.
- * @param options - The services and the document.
+ * @param endpoints - The endpoints, by operation id.
  */
 export const mockBundle = <E extends { readonly [id: string]: AnyEndpoint }>(
   endpoints: E,
-  options: BundleOptions = {},
-): Bundle<E> => {
-  return {
-    endpoints,
-    services: options.services ?? [],
-    openapi: options.openapi ?? { openapi: "3.1.0", paths: {} },
-  };
+): MockBundle<E> => {
+  const entries: { [id: string]: BundleEntry } = {};
+  for (const [id, endpoint] of Object.entries(endpoints)) {
+    const { method, route, status, scopes, tags } = endpoint[DEFINITION];
+    entries[id] = {
+      id,
+      method,
+      route,
+      status,
+      scopes: [...scopes],
+      tags: [...tags],
+      load: () => Promise.resolve({ default: endpoint }),
+    };
+  }
+  return { endpoints: entries } as MockBundle<E>;
 };
 
 /**
- * Makes a caller with scopes. The other members are for the handler.
+ * Makes a caller with the given scopes. `rest` adds any other member, such as
+ * the subject of a token.
  *
- * @param scopes - The scopes of the caller. Defaults to none.
- * @param rest - Any other member.
+ * ```ts
+ * await invoke(getUser, { path: { id } }, mockCaller(["users:read"]));
+ * ```
  */
 export const mockCaller = (
   scopes: readonly string[] = [],

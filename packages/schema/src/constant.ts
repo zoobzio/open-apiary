@@ -6,13 +6,6 @@
 export const DEFINITION: unique symbol = Symbol.for("open-apiary.definition");
 
 /**
- * The static brand of a service class. `Service` sets it, and a subclass
- * inherits it. The kit and the core test it in place of `instanceof`, so a
- * class from a second copy of this package is still a service.
- */
-export const SERVICE: unique symbol = Symbol.for("open-apiary.service");
-
-/**
  * The HTTP methods that `apiary` defines. The order is the order of the
  * OpenAPI operations under one path.
  */

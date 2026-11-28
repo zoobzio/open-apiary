@@ -1,0 +1,398 @@
+import type { App, H3Event } from "h3";
+import type { Bundle } from "open-apiary";
+import type { RouterOptions } from "../src/types";
+
+import { createApp, createRouter, defineEventHandler, toWebHandler } from "h3";
+import { describe, expect, it, vi } from "vitest";
+
+import bundle, { DOCUMENT, FOUND, MISSING, endpoints } from "./fixtures/bundle";
+
+import { page } from "../src/docs";
+import {
+  callerOf,
+  defineApiaryRoute,
+  normalize,
+  toH3Route,
+} from "../src/route";
+import { createApiaryRouter } from "../src/router";
+
+/** Makes a sender over an app. The tests send `Request` objects through the web handler. */
+const sender = (target: App) => {
+  const handle = toWebHandler(target);
+  return (
+    path: string,
+    init: RequestInit & { headers?: Record<string, string> } = {},
+  ): Promise<Response> => handle(new Request(`http://localhost${path}`, init));
+};
+
+/** Mounts a router over the bundle alone and returns a sender. */
+const mount = (options: RouterOptions = {}, source: Bundle = bundle) => {
+  const target = createApp();
+  target.use(createApiaryRouter(source, options));
+  return sender(target);
+};
+
+/**
+ * The server: a middleware that reads the caller from the request, and the
+ * router of the bundle under `/api`.
+ */
+const app = createApp();
+app.use(
+  defineEventHandler((event) => {
+    const scopes = event.headers.get("x-scopes");
+    const subject = event.headers.get("x-subject");
+    if (scopes !== null) {
+      event.context.apiary = {
+        caller: {
+          scopes: scopes === "" ? [] : scopes.split(","),
+          ...(subject !== null && { subject }),
+        },
+      };
+    }
+  }),
+);
+app.use(createApiaryRouter(bundle, { base: "/api", document: DOCUMENT }));
+
+const send = sender(app);
+
+/** Sends a JSON body. */
+const json = (
+  method: string,
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> =>
+  send(path, {
+    method,
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json", ...headers },
+  });
+
+describe("normalize", () => {
+  it("keeps one leading slash and no trailing slash", () => {
+    expect(normalize("api/")).toBe("/api");
+    expect(normalize(" //api/v1// ")).toBe("/api/v1");
+  });
+
+  it("answers the empty string for the root", () => {
+    expect(normalize("/")).toBe("");
+    expect(normalize("")).toBe("");
+  });
+});
+
+describe("toH3Route", () => {
+  it("marks each parameter with a colon", () => {
+    expect(toH3Route("/users/{id}")).toBe("/users/:id");
+    expect(toH3Route("/teams/{team}/members/{member}")).toBe(
+      "/teams/:team/members/:member",
+    );
+  });
+
+  it("leaves a route with no parameter as it is", () => {
+    expect(toH3Route("/users")).toBe("/users");
+    expect(toH3Route("/")).toBe("/");
+  });
+
+  it("puts the normalized base in front", () => {
+    expect(toH3Route("/users/{id}", "api/")).toBe("/api/users/:id");
+    expect(toH3Route("/users", "/")).toBe("/users");
+  });
+});
+
+describe("callerOf", () => {
+  it("falls back to the anonymous caller", () => {
+    const bare = { context: {} } as H3Event;
+    const empty = { context: { apiary: {} } } as unknown as H3Event;
+    expect(callerOf(bare)).toEqual({ scopes: [] });
+    expect(callerOf(empty)).toEqual({ scopes: [] });
+  });
+});
+
+describe("the docs page", () => {
+  it("escapes the url", () => {
+    expect(page('/a"b/openapi.json')).toContain('url: "/a\\"b/openapi.json"');
+  });
+});
+
+describe("a route", () => {
+  it("serves an endpoint on a router, with no bundle", async () => {
+    const target = createApp();
+    target.use(
+      createRouter().get(
+        "/people/:id",
+        defineApiaryRoute(endpoints.getUsersById, { authorize: () => true }),
+      ),
+    );
+    const res = await sender(target)(`/people/${FOUND}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: FOUND, name: "Ada" });
+  });
+
+  it("does not load its endpoint before the first request, and loads it once", async () => {
+    const load = vi.fn(() => Promise.resolve({ default: endpoints.getHealth }));
+    const target = createApp();
+    target.use(createRouter().get("/health", defineApiaryRoute(load)));
+    const hit = sender(target);
+    expect(load).not.toHaveBeenCalled();
+
+    const all = await Promise.all([hit("/health"), hit("/health")]);
+    expect(all.map((res) => res.status)).toEqual([200, 200]);
+    await hit("/health");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads again at the next request when a load failed", async () => {
+    const load = vi
+      .fn(() => Promise.resolve({ default: endpoints.getHealth }))
+      .mockRejectedValueOnce(new Error("no module"));
+    const target = createApp();
+    target.use(createRouter().get("/health", defineApiaryRoute(load)));
+    const hit = sender(target);
+
+    // h3 logs an error that is not an H3Error as unhandled.
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await hit("/health")).status).toBe(500);
+    } finally {
+      log.mockRestore();
+    }
+    expect((await hit("/health")).status).toBe(200);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the router of a bundle", () => {
+  it("loads only the endpoint of the route that a request hits", async () => {
+    const loads: string[] = [];
+    const spied = {
+      endpoints: Object.fromEntries(
+        Object.entries(bundle.endpoints).map(([id, entry]) => [
+          id,
+          {
+            ...entry,
+            load: () => {
+              loads.push(id);
+              return entry.load();
+            },
+          },
+        ]),
+      ),
+    };
+    const hit = mount({ document: DOCUMENT }, spied);
+    expect(loads).toEqual([]);
+
+    await hit("/openapi.json");
+    await hit("/docs");
+    await hit("/nope");
+    expect(loads).toEqual([]);
+
+    await hit("/health");
+    await hit("/health");
+    expect(loads).toEqual(["getHealth"]);
+
+    await hit("/users/me");
+    expect(loads).toEqual(["getHealth", "getUsersMe"]);
+  });
+
+  it("serves the document and the page", async () => {
+    const document = await send("/api/openapi.json");
+    expect(document.status).toBe(200);
+    expect(document.headers.get("content-type")).toContain("application/json");
+    expect(await document.json()).toEqual(DOCUMENT);
+
+    const docs = await send("/api/docs");
+    expect(docs.status).toBe(200);
+    expect(docs.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    const html = await docs.text();
+    expect(html).toBe(page("/api/openapi.json"));
+    expect(html).toContain("Scalar.createApiReference");
+  });
+});
+
+describe("a call", () => {
+  it("runs an endpoint with no scopes for an anonymous request", async () => {
+    const res = await send("/api/health");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it("prefers the static route over the parameter", async () => {
+    const res = await send("/api/users/me");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: "me", name: "" });
+  });
+
+  it("gives the handler the caller of the middleware", async () => {
+    const res = await send("/api/users/me", {
+      headers: { "x-scopes": "", "x-subject": "ada" },
+    });
+    expect(await res.json()).toEqual({ id: "me", name: "ada" });
+  });
+
+  it("answers 403 with the scopes when the caller lacks them", async () => {
+    const res = await send(`/api/users/${FOUND}`);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: "forbidden",
+      scopes: ["users:read"],
+    });
+  });
+
+  it("runs the endpoint when the caller has the scopes", async () => {
+    const res = await send(`/api/users/${FOUND}`, {
+      headers: { "x-scopes": "users:read" },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: FOUND, name: "Ada" });
+  });
+
+  it("sends the status and the body of an ApiaryError", async () => {
+    const res = await send(`/api/users/${MISSING}`, {
+      headers: { "x-scopes": "users:read" },
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+  });
+
+  it("answers 400 for a path parameter that fails its validator", async () => {
+    const res = await send("/api/users/not-a-uuid", {
+      headers: { "x-scopes": "users:read" },
+    });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe("invalid_input");
+    expect(body.issues).toEqual([
+      expect.objectContaining({ part: "path", path: ["id"] }),
+    ]);
+  });
+
+  it("decodes a path parameter", async () => {
+    const res = await send("/api/tags/caf%C3%A9%20au%20lait");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ name: "café au lait" });
+  });
+
+  it("reads the query and the headers", async () => {
+    const res = await send("/api/search?limit=5", {
+      headers: { "x-trace": "t1" },
+    });
+    expect(await res.json()).toEqual({ limit: 5, trace: "t1" });
+    expect((await send("/api/search?limit=500")).status).toBe(400);
+  });
+
+  it("reads the body of a POST and answers with the status of the endpoint", async () => {
+    const res = await json("POST", "/api/users", { name: "Grace" });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ id: FOUND, name: "Grace" });
+  });
+
+  it("answers 400 for a body that fails its validator", async () => {
+    const res = await json("POST", "/api/users", { name: "" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_input");
+  });
+
+  it("answers 400 for a POST with no body", async () => {
+    const res = await send("/api/users", { method: "POST" });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe("invalid_input");
+    expect(body.issues[0].part).toBe("body");
+  });
+
+  it("answers a 204 with no body", async () => {
+    const res = await send(`/api/users/${FOUND}`, { method: "DELETE" });
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  it("answers 404 for a path that no route matches", async () => {
+    const res = await send("/api/nope");
+    expect(res.status).toBe(404);
+  });
+
+  it("passes on a method that the route does not have", async () => {
+    const res = await send("/api/health", { method: "DELETE" });
+    expect(res.status).toBe(404);
+  });
+
+  it("lets a later handler of the app take what no route takes", async () => {
+    const target = createApp();
+    target.use(createApiaryRouter(bundle));
+    target.use(defineEventHandler(() => "fallback"));
+    expect(await (await sender(target)("/nope")).text()).toBe("fallback");
+  });
+
+  it("leaves an error that is not an ApiaryError to h3", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await send("/api/broken");
+      expect(res.status).toBe(500);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe("the options", () => {
+  it("mount at the root with no base", async () => {
+    const hit = mount({ document: DOCUMENT });
+    expect((await hit("/health")).status).toBe(200);
+    expect((await hit("/openapi.json")).status).toBe(200);
+    expect(await (await hit("/docs")).text()).toBe(page("/openapi.json"));
+  });
+
+  it("serve nothing outside the base", async () => {
+    const hit = mount({ base: "/v1" });
+    expect((await hit("/v1/health")).status).toBe(200);
+    expect((await hit("/health")).status).toBe(404);
+  });
+
+  it("build the caller with `caller`", async () => {
+    const hit = mount({
+      caller: async (event) => ({
+        scopes: ["users:read"],
+        subject: event.headers.get("x-subject") ?? "",
+      }),
+    });
+    expect((await hit(`/users/${FOUND}`)).status).toBe(200);
+    const me = await hit("/users/me", { headers: { "x-subject": "ada" } });
+    expect(await me.json()).toEqual({ id: "me", name: "ada" });
+  });
+
+  it("decide the scopes with `authorize`", async () => {
+    const hit = mount({ authorize: () => true });
+    expect((await hit(`/users/${FOUND}`)).status).toBe(200);
+  });
+
+  it("serve no document and no page without a `document`", async () => {
+    const hit = mount({});
+    expect((await hit("/openapi.json")).status).toBe(404);
+    expect((await hit("/docs")).status).toBe(404);
+  });
+
+  it("move the document and the page", async () => {
+    const hit = mount({
+      base: "/api",
+      document: DOCUMENT,
+      openapi: "spec.json",
+      docs: "/reference/",
+    });
+    expect((await hit("/api/spec.json")).status).toBe(200);
+    expect(await (await hit("/api/reference")).text()).toBe(
+      page("/api/spec.json"),
+    );
+    expect((await hit("/api/openapi.json")).status).toBe(404);
+    expect((await hit("/api/docs")).status).toBe(404);
+  });
+
+  it("serve no page with `docs: false`, and neither with `openapi: false`", async () => {
+    const noPage = mount({ document: DOCUMENT, docs: false });
+    expect((await noPage("/docs")).status).toBe(404);
+    expect((await noPage("/openapi.json")).status).toBe(200);
+
+    const none = mount({ document: DOCUMENT, openapi: false });
+    expect((await none("/docs")).status).toBe(404);
+    expect((await none("/openapi.json")).status).toBe(404);
+  });
+});

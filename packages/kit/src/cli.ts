@@ -4,9 +4,9 @@ import { build } from "./build";
 
 const HELP = `Usage: apiary build [options]
 
-Builds the API apiary.config.ts points at: scans the source for endpoints
-and services, writes the bundle and the OpenAPI document to the output
-directory.
+Builds the API apiary.config.ts points at: scans the source for endpoints,
+and writes one module for each route, the manifest, and the OpenAPI
+document to the output directory.
 
 Options:
   -c, --config <file>  Config file (default: apiary.config.ts)

@@ -11,17 +11,19 @@ pnpm add -D @open-apiary/testing
 ## Usage
 
 ```ts
-import { bootApiary, mockBundle, mockCaller } from "@open-apiary/testing";
+import { mockBundle, mockCaller } from "@open-apiary/testing";
+import { invoke } from "open-apiary";
 
-const bundle = mockBundle({ getHealth: health }, { services: [Clock] });
-const api = await bootApiary(bundle);
+const { body } = await invoke(health, {}, mockCaller(["system:read"]));
 
-const { body } = await api.invoke("getHealth", {}, mockCaller(["system:read"]));
-
-await api.stop();
+const bundle = mockBundle({ getHealth: health });
+const { default: endpoint } = await bundle.endpoints.getHealth.load();
 ```
 
-- `mockBundle(endpoints, { services, openapi })` makes a bundle by hand, as
-  `apiary build` would write it, less the inferred document.
 - `mockCaller(scopes, rest)` makes a caller.
-- `bootApiary(bundle, options)` makes a service and starts it.
+- `mockBundle(endpoints)` makes a bundle by hand, as `apiary build` would
+  write it as the default export of a package: the data of each endpoint and
+  a `load` that resolves to it. An integration takes it with no build.
+
+A test of one endpoint needs neither a bundle nor a server: `invoke` takes
+the endpoint.

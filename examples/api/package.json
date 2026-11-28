@@ -10,6 +10,11 @@
       "types": "./.dist/index.d.mts",
       "import": "./.dist/index.mjs"
     },
+    "./routes/*": {
+      "types": "./.dist/routes/*.d.mts",
+      "import": "./.dist/routes/*.mjs"
+    },
+    "./manifest.json": "./.dist/manifest.json",
     "./openapi.json": "./.dist/openapi.json",
     "./package.json": "./package.json"
   },

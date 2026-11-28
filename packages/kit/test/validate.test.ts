@@ -1,20 +1,13 @@
 import type { OpenApiConfig } from "../src/types";
 
 import { join } from "node:path";
-import { apiary, Service } from "@open-apiary/schema";
+import { apiary } from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { InvalidConfigError, InvalidSourceError } from "../src/error";
 import { validateConfig, validateSource } from "../src/validate";
-import {
-  CONFIG,
-  PROJECT,
-  endpointOf,
-  foundOf,
-  serviceOf,
-  thrown,
-} from "./helpers";
+import { CONFIG, PROJECT, endpointOf, foundOf, thrown } from "./helpers";
 
 /** A config whose `security` names a declared scheme. */
 const secured = {
@@ -371,51 +364,75 @@ describe("validateSource", () => {
     expect(() => validateSource(found, secured, "/project")).not.toThrow();
   });
 
-  it("rejects two services with one explicit id", () => {
-    class Clock extends Service {
-      static override readonly id = "time";
-    }
-    class Timer extends Service {
-      static override readonly id = "time";
-    }
-    const found = foundOf(
-      [],
-      [serviceOf(Clock, "src/clock.ts"), serviceOf(Timer, "src/timer.ts")],
-    );
+  it("rejects two routes that differ only in the name of a parameter", () => {
+    const other = apiary
+      .GET("/users/{userId}", { path: z.object({ userId: z.string() }) }, Out)
+      .handle(() => ({ ok: true }))
+      .withSpec({ operationId: "getUserAgain" });
+    const found = foundOf([
+      endpointOf(getUser, "src/a.ts"),
+      endpointOf(other, "src/b.ts"),
+    ]);
     const error = thrown(
       () => validateSource(found, CONFIG, "/project"),
       InvalidSourceError,
     );
     expect(error.issues).toEqual([
-      'src/timer.ts: the service id "time" is also used by src/clock.ts',
+      "src/b.ts: GET /users/{userId} matches the same requests as /users/{id} in src/a.ts",
     ]);
   });
 
-  it("rejects two services with one class name", () => {
-    const make = () => class Thing extends Service {};
-    const found = foundOf(
-      [],
-      [serviceOf(make(), "src/a.ts"), serviceOf(make(), "src/b.ts")],
+  it("accepts one route shape under two methods", () => {
+    const remove = apiary
+      .DELETE(
+        "/users/{userId}",
+        { path: z.object({ userId: z.string() }) },
+        Out,
+      )
+      .handle(() => ({ ok: true }));
+    const found = foundOf([
+      endpointOf(getUser, "src/a.ts"),
+      endpointOf(remove, "src/b.ts"),
+    ]);
+    expect(() => validateSource(found, CONFIG, "/project")).not.toThrow();
+  });
+
+  it("rejects an operation id that cannot name a file", () => {
+    for (const id of ["users/list", "list users", "../up", "a.b"]) {
+      const found = foundOf([
+        endpointOf(listUsers.withSpec({ operationId: id }), "src/a.ts"),
+      ]);
+      const error = thrown(
+        () => validateSource(found, CONFIG, "/project"),
+        InvalidSourceError,
+      );
+      expect(error.issues).toEqual([
+        `src/a.ts: the operation id "${id}" names the route module, so it can only have letters, digits, "_", and "-"`,
+      ]);
+    }
+  });
+
+  it("accepts an operation id with digits, an underscore, and a dash", () => {
+    const found = foundOf([
+      endpointOf(listUsers.withSpec({ operationId: "list_users-v2" }), "a.ts"),
+    ]);
+    expect(validateSource(found, CONFIG, "/project")[0]?.id).toBe(
+      "list_users-v2",
     );
+  });
+
+  it("rejects two operation ids that differ only in case", () => {
+    const found = foundOf([
+      endpointOf(listUsers, "src/a.ts"),
+      endpointOf(getUser.withSpec({ operationId: "GetUsers" }), "src/b.ts"),
+    ]);
     const error = thrown(
       () => validateSource(found, CONFIG, "/project"),
       InvalidSourceError,
     );
     expect(error.issues).toEqual([
-      'src/b.ts: the service id "Thing" is also used by src/a.ts',
+      'src/b.ts: the operation id "GetUsers" is also used by src/a.ts',
     ]);
-  });
-
-  it("accepts services whose ids differ", () => {
-    class Clock extends Service {}
-    class Users extends Service {
-      static override readonly id = "directory";
-    }
-    const found = foundOf(
-      [],
-      [serviceOf(Clock, "src/a.ts"), serviceOf(Users, "src/b.ts")],
-    );
-    expect(validateSource(found, CONFIG, "/project")).toEqual([]);
   });
 
   it("reports every issue of every endpoint at once", () => {

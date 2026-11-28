@@ -1,27 +1,30 @@
 import type { z } from "zod";
-import type { BodyValidators, Caller, Context } from "@open-apiary/schema";
-import type { Container } from "./container";
-import type { Emitter } from "./events";
-import type { InternalRegistry } from "./registry";
+import type {
+  AnyEndpoint,
+  BodyValidators,
+  Caller,
+  Context,
+  OutputOfEndpoint,
+} from "@open-apiary/schema";
 import type { Issue, Options, RawInput, Result } from "./types";
+
+import { DEFINITION, operationId } from "@open-apiary/schema";
 
 import {
   ForbiddenError,
   InvalidInputError,
   InvalidOutputError,
-  NotStartedError,
   UnhandledEndpointError,
-  UnknownEndpointError,
 } from "./error";
 
-/** The parts of the input, in the order of the checks. */
+/** The parts of an input, in the order the core parses them. */
 const PARTS = ["path", "query", "headers", "body"] as const;
 
 /** The default authorization: the caller holds every scope of the endpoint. */
 const subset = (caller: Caller, scopes: readonly string[]): boolean =>
   scopes.every((scope) => caller.scopes.includes(scope));
 
-/** Maps the issues of a zod error to issues of a part. */
+/** Turns the issues of a Zod error into issues of one part. */
 const issuesOf = (part: Issue["part"], error: z.ZodError): Issue[] =>
   error.issues.map((issue) => ({
     part,
@@ -30,12 +33,11 @@ const issuesOf = (part: Issue["part"], error: z.ZodError): Issue[] =>
   }));
 
 /**
- * Parses each part of the raw input with its validator. A part without a
- * validator is absent from the result. A missing `path`, `query`, or
- * `headers` parses as an empty object. The function collects the issues of
- * every part before it throws.
+ * Parses each part of a raw input with its validator. A part with no
+ * validator is left out of the result. The function parses every part before
+ * it fails, so the error lists the issues of all of them.
  *
- * @throws InvalidInputError when a part fails.
+ * @throws InvalidInputError when a part fails its validator.
  */
 export const parseInput = (
   validators: BodyValidators,
@@ -63,72 +65,60 @@ export const parseInput = (
 };
 
 /**
- * Makes the `invoke` function of a service over its registry and container.
- * `started` reports whether `start` ran.
+ * Calls one endpoint. The function checks the scopes of the caller, parses
+ * each part of the input, runs the handler, and parses what the handler
+ * returns with the output validator. It holds no state: the endpoint is the
+ * whole of what it needs, so a route that imports one endpoint loads nothing
+ * of the others.
+ *
+ * ```ts
+ * const { status, body } = await invoke(
+ *   getUser,
+ *   { path: { id } },
+ *   { scopes: ["users:read"] },
+ * );
+ * ```
+ *
+ * @param endpoint - The endpoint.
+ * @param raw - The input, as the request carried it.
+ * @param caller - Who calls.
+ * @param options - The authorization function.
+ * @throws ForbiddenError when the caller lacks a scope of the endpoint.
+ * @throws InvalidInputError when a part of the input fails its validator.
+ * @throws UnhandledEndpointError when the endpoint has no handler.
+ * @throws InvalidOutputError when the handler returns a value that fails the
+ * output validator.
  */
-export const makeInvoker = (
-  registry: InternalRegistry,
-  container: Container,
-  emitter: Emitter,
-  options: Options,
-  started: () => boolean,
-) => {
+export const invoke = async <E extends AnyEndpoint>(
+  endpoint: E,
+  raw: RawInput,
+  caller: Caller,
+  options: Options = {},
+): Promise<Result<OutputOfEndpoint<E>>> => {
+  const definition = endpoint[DEFINITION];
   const authorize = options.authorize ?? subset;
 
-  return async (
-    id: string,
-    raw: RawInput,
-    caller: Caller,
-  ): Promise<Result<unknown>> => {
-    if (!started()) {
-      throw new NotStartedError();
-    }
-    const registered = registry.lookup(id);
-    if (registered === undefined) {
-      throw new UnknownEndpointError(id);
-    }
-    const { definition, entry } = registered;
-    const began = performance.now();
-    const scope = container.scope();
-    const ctx: Context = {
-      use: (service) => scope.use(service),
-      caller,
-      endpoint: { id, method: entry.method, route: entry.route },
-    };
+  if (definition.scopes.length > 0 && !authorize(caller, definition.scopes)) {
+    throw new ForbiddenError(definition.scopes);
+  }
+  const input = parseInput(definition.input, raw);
 
-    emitter.emit("invoke:start", { id });
-    try {
-      if (
-        definition.scopes.length > 0 &&
-        !authorize(caller, definition.scopes)
-      ) {
-        throw new ForbiddenError(definition.scopes);
-      }
-      const input = parseInput(definition.input, raw);
-      if (definition.handler === undefined) {
-        throw new UnhandledEndpointError(id);
-      }
-      const body = await definition.handler(ctx, input);
-      const output = definition.output.safeParse(body);
-      if (!output.success) {
-        throw new InvalidOutputError(issuesOf("output", output.error));
-      }
-      const result = { status: definition.status, body: output.data };
-      emitter.emit("invoke:end", {
-        id,
-        status: result.status,
-        duration: performance.now() - began,
-      });
-      return result;
-    } catch (error) {
-      emitter.emit("invoke:error", {
-        id,
-        error,
-        duration: performance.now() - began,
-      });
-      throw error;
-    } finally {
-      await scope.dispose();
-    }
+  const id = operationId(definition);
+  if (definition.handler === undefined) {
+    throw new UnhandledEndpointError(id);
+  }
+  const ctx: Context = {
+    caller,
+    endpoint: { id, method: definition.method, route: definition.route },
+  };
+  const body = await definition.handler(ctx, input);
+
+  const output = definition.output.safeParse(body);
+  if (!output.success) {
+    throw new InvalidOutputError(issuesOf("output", output.error));
+  }
+  return {
+    status: definition.status,
+    body: output.data as OutputOfEndpoint<E>,
   };
 };

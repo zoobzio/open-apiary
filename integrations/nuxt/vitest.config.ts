@@ -11,7 +11,7 @@ export default defineConfig({
   // tests point them at fixtures.
   resolve: {
     alias: {
-      "#open-apiary/bundle": fixture("bundle.ts"),
+      "#open-apiary/openapi": fixture("openapi.ts"),
       "#open-apiary/options": fixture("options.ts"),
     },
   },

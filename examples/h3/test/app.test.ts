@@ -1,0 +1,107 @@
+import { toWebHandler } from "h3";
+import { describe, expect, it } from "vitest";
+
+import { makeApp } from "../src/app.ts";
+
+const handle = toWebHandler(makeApp());
+
+/** Sends a request to the app, with the bearer token when one is given. */
+const send = (
+  path: string,
+  init: { method?: string; token?: string; body?: unknown } = {},
+): Promise<Response> =>
+  handle(
+    new Request(`http://localhost${path}`, {
+      method: init.method ?? "GET",
+      headers: {
+        ...(init.token !== undefined && {
+          authorization: `Bearer ${init.token}`,
+        }),
+        ...(init.body !== undefined && { "content-type": "application/json" }),
+      },
+      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+    }),
+  );
+
+describe("the h3 example", () => {
+  let id: string;
+
+  it("serves an endpoint with no scopes to anyone", async () => {
+    const res = await send("/api/health");
+    expect(res.status).toBe(200);
+    expect((await res.json()).ok).toBe(true);
+  });
+
+  it("refuses a request with no token on an endpoint with scopes", async () => {
+    const res = await send("/api/users");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: "forbidden",
+      scopes: ["users:read"],
+    });
+  });
+
+  it("refuses a create with the token of a reader", async () => {
+    const res = await send("/api/users", {
+      method: "POST",
+      token: "reader-token",
+      body: { name: "Ada", email: "ada@example.com" },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("makes a user with the token of a writer", async () => {
+    const res = await send("/api/users", {
+      method: "POST",
+      token: "writer-token",
+      body: { name: "Ada", email: "ada@example.com" },
+    });
+    expect(res.status).toBe(201);
+    const user = await res.json();
+    expect(user).toMatchObject({ name: "Ada", email: "ada@example.com" });
+    id = user.id;
+  });
+
+  it("rejects a body that fails the validator of the endpoint", async () => {
+    const res = await send("/api/users", {
+      method: "POST",
+      token: "writer-token",
+      body: { name: "Ada", email: "not-an-email" },
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_input");
+  });
+
+  it("finds the user through another route", async () => {
+    const one = await send(`/api/users/${id}`, { token: "reader-token" });
+    expect(one.status).toBe(200);
+    expect((await one.json()).id).toBe(id);
+
+    const all = await send("/api/users?limit=1", { token: "reader-token" });
+    expect(await all.json()).toHaveLength(1);
+  });
+
+  it("removes the user, and then does not find it", async () => {
+    const gone = await send(`/api/users/${id}`, {
+      method: "DELETE",
+      token: "writer-token",
+    });
+    expect(gone.status).toBe(204);
+    const res = await send(`/api/users/${id}`, { token: "reader-token" });
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe("not_found");
+  });
+
+  it("serves the document and the docs page", async () => {
+    const spec = await send("/api/openapi.json");
+    expect((await spec.json()).info.title).toBe("Example API");
+    const docs = await send("/api/docs");
+    expect(docs.headers.get("content-type")).toContain("text/html");
+    expect(await docs.text()).toContain('url: "/api/openapi.json"');
+  });
+
+  it("answers 404 for what no route takes", async () => {
+    expect((await send("/api/nope")).status).toBe(404);
+    expect((await send("/elsewhere")).status).toBe(404);
+  });
+});

@@ -1,28 +1,24 @@
-import type { Apiary, Lifetime } from "open-apiary";
-
+import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  expectTypeOf,
-  it,
-} from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { generate } from "@open-apiary/kit";
-import { bootApiary, mockCaller } from "@open-apiary/testing";
-import { ApiaryError, ForbiddenError, serviceId } from "open-apiary";
+import { generate, manifest as manifestOf } from "@open-apiary/kit";
+import { mockCaller } from "@open-apiary/testing";
+import { ApiaryError, ForbiddenError, invoke, isEndpoint } from "open-apiary";
 
 import config from "../apiary.config";
-import bundle, { endpoints, openapi, services } from "../.dist/index.mjs";
+import bundle, { endpoints } from "../.dist/index.mjs";
+import manifest from "../.dist/manifest.json";
 import document from "../.dist/openapi.json";
 import pkg from "../package.json";
 
 /** The directory of the example package. */
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
-/** The operation ids of the bundle, in id order. */
+/** The output directory of the build. */
+const DIST = fileURLToPath(new URL("../.dist/", import.meta.url));
+
+/** The operation ids of the package, in id order. */
 const IDS = [
   "deleteUsersById",
   "getHealth",
@@ -43,27 +39,64 @@ const operation = (id: string): Record<string, unknown> => {
   throw new Error(`no operation ${id}`);
 };
 
-describe("the built module", () => {
+/** Loads the endpoint of a route, as a server does at the first request. */
+const route = async <K extends keyof typeof endpoints>(id: K) => {
+  const module = await endpoints[id].load();
+  return module.default as Awaited<
+    ReturnType<(typeof endpoints)[K]["load"]>
+  >["default"];
+};
+
+describe("the built package", () => {
   it("exports the bundle with every endpoint by id", () => {
-    expect(Object.keys(bundle.endpoints).sort()).toEqual(IDS);
+    expect(Object.keys(bundle.endpoints)).toEqual(IDS);
     expect(bundle.endpoints).toBe(endpoints);
   });
 
-  it("exports the three service classes", () => {
-    expect(bundle.services).toBe(services);
-    expect(services.map((service) => serviceId(service)).sort()).toEqual([
-      "Audit",
-      "Clock",
-      "Users",
-    ]);
-    for (const service of services) {
-      expect(typeof service).toBe("function");
+  it("lists the same data in the manifest and in the bundle", () => {
+    expect(manifest.endpoints.map((entry) => entry.id)).toEqual(IDS);
+    expect(
+      Object.values(endpoints).map(({ load: _load, ...data }) => data),
+    ).toEqual(manifest.endpoints);
+    expect(manifest.endpoints[3]).toEqual({
+      id: "getUsersById",
+      method: "GET",
+      route: "/users/{id}",
+      status: 200,
+      scopes: ["users:read"],
+      tags: ["users"],
+    });
+  });
+
+  it("writes one module for each route", async () => {
+    const files = await readdir(`${DIST}routes`);
+    expect(files.filter((file) => file.endsWith(".mjs")).sort()).toEqual(
+      IDS.map((id) => `${id}.mjs`).sort(),
+    );
+  });
+
+  it("loads no endpoint with the bundle: each loader imports its route module", async () => {
+    const source = await readFile(`${DIST}index.mjs`, "utf8");
+    expect(source).not.toMatch(/^import /m);
+    for (const id of IDS) {
+      expect(source).toContain(`import("./routes/${id}.mjs")`);
     }
   });
 
-  it("carries the OpenAPI document that sits beside it", () => {
-    expect(bundle.openapi).toBe(openapi);
-    expect(openapi).toEqual(document);
+  it("resolves a route by the name of the package", async () => {
+    const module = await import("@open-apiary/example-api/routes/getHealth");
+    expect(isEndpoint(module.default)).toBe(true);
+    expect(module.default).toBe(await route("getHealth"));
+  });
+
+  it("keeps a route that needs no shared code free of it", async () => {
+    const health = await readFile(`${DIST}routes/getHealth.mjs`, "utf8");
+    expect(health).not.toContain("users");
+    const get = await readFile(`${DIST}routes/getUsersById.mjs`, "utf8");
+    const list = await readFile(`${DIST}routes/getUsers.mjs`, "utf8");
+    const chunk = /from "(\.\.\/_chunks\/users[^"]*)"/.exec(get)?.[1];
+    expect(chunk).toBeDefined();
+    expect(list).toContain(`from "${chunk}"`);
   });
 });
 
@@ -147,32 +180,25 @@ describe("the OpenAPI document", () => {
   });
 });
 
-describe("the running service", () => {
-  let api: Apiary<typeof bundle>;
-  const created: { id: string; lifetime: Lifetime }[] = [];
+describe("the routes", () => {
   const reader = mockCaller(["users:read"], { subject: "reader" });
   const writer = mockCaller(["users:write"], { subject: "writer" });
   let userId: string;
 
-  beforeAll(async () => {
-    api = await bootApiary(bundle);
-    api.on("service:create", (event) => created.push(event));
-  });
-
-  afterAll(async () => {
-    await api.stop();
-  });
-
   it("reports health with the time of the clock", async () => {
-    const { status, body } = await api.invoke("getHealth", {}, mockCaller());
+    const { status, body } = await invoke(
+      await route("getHealth"),
+      {},
+      mockCaller(),
+    );
     expect(status).toBe(200);
     expect(body.ok).toBe(true);
     expect(Number.isNaN(Date.parse(body.time))).toBe(false);
   });
 
   it("makes a user with a uuid id", async () => {
-    const { status, body } = await api.invoke(
-      "postUsers",
+    const { status, body } = await invoke(
+      await route("postUsers"),
       { body: { name: "Ada", email: "ada@example.com" } },
       writer,
     );
@@ -183,9 +209,11 @@ describe("the running service", () => {
     userId = body.id;
   });
 
-  it("returns the user by id", async () => {
-    const { status, body } = await api.invoke(
-      "getUsersById",
+  it("finds in one route the user that another route made", async () => {
+    // The two route modules import the directory from one shared chunk, so
+    // they hold one instance of it.
+    const { status, body } = await invoke(
+      await route("getUsersById"),
       { path: { id: userId } },
       reader,
     );
@@ -194,31 +222,37 @@ describe("the running service", () => {
     expect(body.name).toBe("Ada");
   });
 
-  it("types the body of a user", () => {
-    expectTypeOf(api.invoke("getUsersById", { path: { id: userId } }, reader))
-      .resolves.toHaveProperty("body")
-      .toMatchObjectType<{
-        id: string;
-        name: string;
-      }>();
+  it("types the body of a user", async () => {
+    const result = await invoke(
+      await route("getUsersById"),
+      { path: { id: userId } },
+      reader,
+    );
+    expectTypeOf(result.body).toEqualTypeOf<{
+      id: string;
+      name: string;
+      email: string;
+      createdAt: string;
+    }>();
   });
 
   it("coerces the limit of the list from the query string", async () => {
-    await api.invoke(
-      "postUsers",
+    const list = await route("getUsers");
+    await invoke(
+      await route("postUsers"),
       { body: { name: "Grace", email: "grace@example.com" } },
       writer,
     );
-    const all = await api.invoke("getUsers", {}, reader);
+    const all = await invoke(list, {}, reader);
     expect(all.body.map((user) => user.name)).toEqual(["Ada", "Grace"]);
-    const one = await api.invoke("getUsers", { query: { limit: "1" } }, reader);
+    const one = await invoke(list, { query: { limit: "1" } }, reader);
     expect(one.body).toHaveLength(1);
     expect(one.body[0]?.id).toBe(userId);
   });
 
   it("rejects a limit outside the range", async () => {
     await expect(
-      api.invoke("getUsers", { query: { limit: "0" } }, reader),
+      invoke(await route("getUsers"), { query: { limit: "0" } }, reader),
     ).rejects.toMatchObject({
       status: 400,
       body: { error: "invalid_input" },
@@ -226,8 +260,8 @@ describe("the running service", () => {
   });
 
   it("removes a user with no body", async () => {
-    const result = await api.invoke(
-      "deleteUsersById",
+    const result = await invoke(
+      await route("deleteUsersById"),
       { path: { id: userId } },
       writer,
     );
@@ -235,75 +269,50 @@ describe("the running service", () => {
   });
 
   it("answers 404 for the removed user", async () => {
-    const call = api.invoke("getUsersById", { path: { id: userId } }, reader);
+    const call = invoke(
+      await route("getUsersById"),
+      { path: { id: userId } },
+      reader,
+    );
     await expect(call).rejects.toThrow(ApiaryError);
     await expect(call).rejects.toMatchObject({
       status: 404,
       body: { error: "not_found", message: `no user with id ${userId}` },
     });
     await expect(
-      api.invoke("deleteUsersById", { path: { id: userId } }, writer),
+      invoke(await route("deleteUsersById"), { path: { id: userId } }, writer),
     ).rejects.toMatchObject({ status: 404, body: { error: "not_found" } });
   });
 
   it("refuses a caller without the scope", async () => {
     await expect(
-      api.invoke("getUsers", {}, mockCaller(["users:write"])),
+      invoke(await route("getUsers"), {}, mockCaller(["users:write"])),
     ).rejects.toThrow(ForbiddenError);
     await expect(
-      api.invoke(
-        "postUsers",
+      invoke(
+        await route("postUsers"),
         { body: { name: "Eve", email: "eve@example.com" } },
         reader,
       ),
     ).rejects.toThrow(ForbiddenError);
     await expect(
-      api.invoke("getUsersById", { path: { id: userId } }, mockCaller()),
+      invoke(
+        await route("getUsersById"),
+        { path: { id: userId } },
+        mockCaller(),
+      ),
     ).rejects.toMatchObject({
       status: 403,
       body: { error: "forbidden", scopes: ["users:read"] },
     });
   });
-
-  it("makes the audit trail once for each create and nothing else", () => {
-    // The singletons were made at start, before the listener, so the list
-    // holds the scoped service only: one Audit for each successful create.
-    expect(created).toEqual([
-      { id: "Audit", lifetime: "scoped" },
-      { id: "Audit", lifetime: "scoped" },
-    ]);
-  });
-
-  it("makes the singletons at start only", async () => {
-    const seen: { id: string; lifetime: Lifetime }[] = [];
-    const fresh = await bootApiary(bundle);
-    const off = fresh.on("service:create", (event) => seen.push(event));
-    await fresh.stop();
-    await fresh.start();
-    expect(seen.map((event) => event.id).sort()).toEqual(["Clock", "Users"]);
-    expect(seen.every((event) => event.lifetime === "singleton")).toBe(true);
-    await fresh.invoke("getHealth", {}, mockCaller());
-    expect(seen).toHaveLength(2);
-    off();
-    await fresh.stop();
-  });
-
-  it("stops and refuses a call", async () => {
-    const other = await bootApiary(bundle);
-    await other.stop();
-    await expect(other.invoke("getHealth", {}, mockCaller())).rejects.toThrow(
-      /not started/,
-    );
-  });
 });
 
 describe("a build from the source", () => {
-  it("finds the same endpoints, services, and document", async () => {
+  it("finds the same endpoints, manifest, and document", async () => {
     const kit = await generate(config, { cwd: ROOT, version: pkg.version });
     expect(kit.endpoints.map((endpoint) => endpoint.id)).toEqual(IDS);
-    expect(
-      kit.services.map((found) => serviceId(found.service)).sort(),
-    ).toEqual(["Audit", "Clock", "Users"]);
+    expect(manifestOf(kit)).toEqual(manifest);
     expect(kit.openapi).toEqual(document);
     expect(kit.outDir).toBe(".dist");
   });
