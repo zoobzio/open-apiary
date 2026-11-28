@@ -1,0 +1,40 @@
+{
+  "name": "@open-apiary/h3",
+  "version": "0.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zoobzio/open-apiary.git",
+    "directory": "integrations/h3"
+  },
+  "type": "module",
+  "main": "./.dist/index.mjs",
+  "types": "./.dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./.dist/index.d.mts",
+      "import": "./.dist/index.mjs"
+    }
+  },
+  "files": [
+    ".dist"
+  ],
+  "scripts": {
+    "build": "obuild",
+    "stub": "obuild --stub",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "open-apiary": "workspace:*"
+  },
+  "peerDependencies": {
+    "h3": "catalog:peers"
+  },
+  "devDependencies": {
+    "@open-apiary/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "h3": "catalog:",
+    "zod": "catalog:"
+  }
+}

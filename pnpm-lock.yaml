@@ -118,6 +118,25 @@ importers:
         specifier: 'catalog:'
         version: 5.0.5(@types/node@25.9.9)(@vitest/coverage-v8@5.0.5)(vite@8.3.5(@types/node@25.9.9)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2))
 
+  integrations/h3:
+    dependencies:
+      open-apiary:
+        specifier: workspace:*
+        version: link:../../packages/open-apiary
+    devDependencies:
+      '@open-apiary/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@types/node':
+        specifier: 'catalog:'
+        version: 25.9.9
+      h3:
+        specifier: 'catalog:'
+        version: 1.15.11
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+
   integrations/nuxt:
     dependencies:
       '@nuxt/kit':

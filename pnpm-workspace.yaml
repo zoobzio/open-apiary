@@ -24,4 +24,5 @@ catalog:
 
 catalogs:
   peers:
+    "h3": "^1.15.0"
     "zod": "^4.0.0"

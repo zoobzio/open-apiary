@@ -16,6 +16,7 @@
       "@open-apiary/kit",
       "@open-apiary/schema",
       "@open-apiary/testing",
+      "@open-apiary/h3",
       "@open-apiary/nuxt"
     ]
   ],
