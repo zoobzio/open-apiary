@@ -16,6 +16,7 @@ import { loadConfig } from "../src/load";
 import {
   compose,
   loadPreset,
+  packageOf,
   readPresets,
   routeOf,
   stub,
@@ -39,6 +40,9 @@ const DIST = join(CONSUMER, ".dist");
 
 /** The name of the preset of the consumer. */
 const PRESET = "@fixture/preset";
+
+/** The same preset, as a sub-path of its package. */
+const NESTED = "@fixture/preset/nested/api";
 
 /** Imports a module fresh: the query defeats the module cache. */
 const load = async <T>(path: string): Promise<T> =>
@@ -66,6 +70,15 @@ const inheritedOf = (
 
 afterAll(clean);
 
+describe("packageOf", () => {
+  it("names the package of a preset, with or without a sub-path", () => {
+    expect(packageOf("auth-api")).toBe("auth-api");
+    expect(packageOf("apis/auth/v2")).toBe("apis");
+    expect(packageOf("@acme/auth-api")).toBe("@acme/auth-api");
+    expect(packageOf("@acme/apis/auth/v2")).toBe("@acme/apis");
+  });
+});
+
 describe("readPresets", () => {
   it("reads the manifest of each preset from the project root", () => {
     const [preset, ...rest] = readPresets([PRESET], CONSUMER);
@@ -76,6 +89,34 @@ describe("readPresets", () => {
       "getPing",
     ]);
     expect(preset?.manifest.services).toEqual(["pinger"]);
+  });
+
+  it("reads the manifest of a sub-path of a package", () => {
+    const [preset] = readPresets([NESTED], CONSUMER);
+    expect(preset?.name).toBe(NESTED);
+    expect(preset?.manifest.endpoints.map((entry) => entry.id)).toEqual([
+      "getHealth",
+      "getPing",
+    ]);
+  });
+
+  it("rejects a sub-path of a package that the project does not depend on", () => {
+    const error = thrown(
+      () => readPresets([NESTED], PROJECT),
+      InvalidPresetError,
+    );
+    expect(error.preset).toBe(NESTED);
+    expect(error.message).toContain(
+      'list "@fixture/preset" under `dependencies`',
+    );
+  });
+
+  it("names the export that a sub-path with no manifest lacks", () => {
+    const error = thrown(
+      () => readPresets(["@fixture/preset/absent"], CONSUMER),
+      InvalidPresetError,
+    );
+    expect(error.message).toContain("list `./absent/manifest.json`");
   });
 
   it("reads nothing for no preset", () => {
@@ -248,6 +289,25 @@ describe("generate with a preset", () => {
     );
     expect(kit.files).toEqual([]);
     expect(services(kit)).toContain("export default [...preset0];");
+  });
+
+  it("builds from a preset that is a sub-path of a package", async () => {
+    const kit = await generate({ presets: [NESTED] }, { cwd: CONSUMER });
+    expect(
+      kit.endpoints.map((endpoint) => [endpoint.id, endpoint.preset]),
+    ).toEqual([
+      ["getHealth", NESTED],
+      ["getPing", NESTED],
+    ]);
+    expect(stub(NESTED, "getPing")).toBe(
+      'export { default } from "@fixture/preset/nested/api/routes/getPing";\n',
+    );
+    expect(services(kit)).toContain(
+      'import preset0 from "@fixture/preset/nested/api/services";',
+    );
+    expect(contracts(kit)).toContain(
+      'export * from "@fixture/preset/nested/api/contracts";',
+    );
   });
 
   it("rejects a services file with no set of services", async () => {

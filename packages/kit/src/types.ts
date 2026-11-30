@@ -34,7 +34,9 @@ export interface KitConfig {
 
   /**
    * The presets of the API: the names of packages that `apiary build`
-   * wrote. The build adds every endpoint of each one to this API, so the
+   * wrote. A name can be a sub-path of a package, as `@acme/apis/auth`,
+   * when the package holds the build under that sub-path of its `exports`.
+   * The build adds every endpoint of each one to this API, so the
    * output serves them beside the endpoints of the source, and the OpenAPI
    * document lists them. Their services come too: the classes that a preset
    * ships fill its contracts in every handler of this API, and the output
@@ -45,7 +47,7 @@ export interface KitConfig {
    * one fail the build. A set of `services` of this config rebinds a
    * contract that a preset fills.
    *
-   * Each preset is a dependency, or a peer dependency, of the
+   * The package of each preset is a dependency, or a peer dependency, of the
    * `package.json` of the project root. The output imports the route
    * modules of the preset from it, and holds no copy.
    */
@@ -94,7 +96,10 @@ export interface KitConfig {
   services?: string;
 }
 
-/** One preset of a build: the name of its package, and its manifest. */
+/**
+ * One preset of a build: the name of its package, with its sub-path if it
+ * has one, and its manifest.
+ */
 export interface Preset {
   name: string;
   manifest: Manifest;

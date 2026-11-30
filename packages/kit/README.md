@@ -155,10 +155,16 @@ and no more.
 
 A preset is a dependency or a peer dependency of the project, since the
 output imports it. Its `exports` list `./manifest.json`, `./routes/*`, and,
-when the build wrote them, `./services` and `./contracts`. A preset takes
-`open-apiary` and `zod` as peer dependencies, so the server runs one copy
-of each. A contract that a preset leaves open, such as a database, is for
-the server to register a class under, as with any API.
+when the build wrote them, `./services` and `./contracts`.
+A preset takes `open-apiary` and `zod` as peer dependencies, so the server
+runs one copy of each. A contract that a preset leaves open, such as a
+database, is for the server to register a class under, as with any API.
+
+A preset can be a sub-path of a package, so one package ships several
+APIs. `presets: ["@acme/apis/auth"]` takes the build that `@acme/apis`
+lists under `./auth/manifest.json`, `./auth/routes/*`, `./auth/services`,
+and `./auth/contracts` of its `exports`. The dependency is the package,
+`@acme/apis`.
 
 The build fails with `InvalidPresetError` when the project does not depend
 on a preset, when its manifest does not resolve, or when a route module is

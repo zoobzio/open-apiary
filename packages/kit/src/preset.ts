@@ -37,6 +37,26 @@ const dependenciesOf = (root: string): Set<string> => {
   return names;
 };
 
+/**
+ * The name of the package of a preset. A preset is a package, as
+ * `@acme/auth-api` or `auth-api`, or a sub-path of one, as
+ * `@acme/apis/auth`: the name is the first segment, or the first two of a
+ * scoped package.
+ */
+export const packageOf = (preset: string): string =>
+  preset
+    .split("/")
+    .slice(0, preset.startsWith("@") ? 2 : 1)
+    .join("/");
+
+/**
+ * The key of a file of a preset in the `exports` of its package:
+ * `./manifest.json` for a package, `./auth/manifest.json` for its sub-path
+ * `auth`.
+ */
+const exported = (preset: string, file: string): string =>
+  `.${preset.slice(packageOf(preset).length)}/${file}`;
+
 /** Whether a value is a manifest: an `endpoints` list of entries with an id. */
 const isManifest = (value: unknown): value is Manifest => {
   return (
@@ -51,10 +71,11 @@ const isManifest = (value: unknown): value is Manifest => {
 
 /**
  * Reads the manifest of each preset of a config. A preset is a package that
- * `apiary build` wrote. The function resolves its `manifest.json` from the
- * project root, so the package lists the file in its `exports`.
+ * `apiary build` wrote, or a sub-path of a package that holds such a build.
+ * The function resolves its `manifest.json` from the project root, so the
+ * package lists the file in its `exports`.
  *
- * @param names - The names of the packages, in the order of the config.
+ * @param names - The names of the presets, in the order of the config.
  * @param root - The absolute project root.
  * @throws InvalidPresetError when the project does not depend on a preset,
  * or when its manifest does not resolve or is not a manifest.
@@ -69,10 +90,11 @@ export const readPresets = (
   const dependencies = dependenciesOf(root);
   const require = createRequire(join(root, "package.json"));
   return names.map((name) => {
-    if (!dependencies.has(name)) {
+    const pkg = packageOf(name);
+    if (!dependencies.has(pkg)) {
       throw new InvalidPresetError(
         name,
-        "is not a dependency of the project — list it under `dependencies` or `peerDependencies`, since the output imports it",
+        `is not a dependency of the project — list ${pkg === name ? "it" : `"${pkg}"`} under \`dependencies\` or \`peerDependencies\`, since the output imports it`,
       );
     }
     let manifest: unknown;
@@ -83,7 +105,7 @@ export const readPresets = (
     } catch (cause) {
       throw new InvalidPresetError(
         name,
-        `has no \`${MANIFEST}\` that resolves from ${root} — run \`apiary build\` in the package, and list \`./${MANIFEST}\` in its \`exports\``,
+        `has no \`${MANIFEST}\` that resolves from ${root} — run \`apiary build\` in the package, and list \`${exported(name, MANIFEST)}\` in its \`exports\``,
         { cause },
       );
     }
@@ -145,7 +167,7 @@ export const loadPreset = async (
     } catch (cause) {
       throw new InvalidPresetError(
         preset.name,
-        `has no route module for "${id}" that loads — list \`./${ROUTES}/*\` in its \`exports\``,
+        `has no route module for "${id}" that loads — list \`${exported(preset.name, `${ROUTES}/*`)}\` in its \`exports\``,
         { cause },
       );
     }
