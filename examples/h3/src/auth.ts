@@ -15,6 +15,7 @@ const TOKENS: { readonly [token: string]: Caller } = {
     scopes: ["users:read", "users:write"],
     subject: "writer",
   },
+  "auditor-token": { scopes: ["audit:read"], subject: "auditor" },
 };
 
 /** The caller of a request with no token, or with one that is not known. */

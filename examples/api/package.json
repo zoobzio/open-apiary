@@ -22,6 +22,10 @@
       "types": "./.dist/services.d.mts",
       "import": "./.dist/services.mjs"
     },
+    "./types": {
+      "types": "./.dist/types.d.mts",
+      "import": "./.dist/types.mjs"
+    },
     "./manifest.json": "./.dist/manifest.json",
     "./openapi.json": "./.dist/openapi.json",
     "./package.json": "./package.json"

@@ -1,10 +1,10 @@
-import type { Endpoint } from "../src/types";
+import type { ContractedService, Endpoint } from "../src/types";
 
 import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 
-import { DEFAULT_STATUS, DEFINITION, SERVICES } from "../src/constant";
-import { apiary, isEndpoint, isServices } from "../src/endpoint";
+import { DEFAULT_STATUS, DEFINITION } from "../src/constant";
+import { apiary, isContract, isEndpoint, isService } from "../src/endpoint";
 import { Id, NotFound, User } from "./fixture";
 
 describe("definition functions", () => {
@@ -202,48 +202,64 @@ describe("handle", () => {
   });
 });
 
-describe("services", () => {
+describe("isContract", () => {
+  it("is true for a contract, and for any object with a key", () => {
+    expect(isContract(apiary.contract("clock"))).toBe(true);
+    expect(isContract({ key: "clock" })).toBe(true);
+  });
+
+  it("is false for an empty key and for any other value", () => {
+    expect(isContract({ key: "" })).toBe(false);
+    expect(isContract({ key: 1 })).toBe(false);
+    expect(isContract({})).toBe(false);
+    expect(isContract(null)).toBe(false);
+    expect(isContract("clock")).toBe(false);
+  });
+});
+
+describe("isService", () => {
   interface Clock {
     now(): number;
   }
-  const Clock = apiary.contract<Clock>("clock");
-  const Other = apiary.contract<{ name: string }>("other");
-  class One implements Clock {
-    now = (): number => 1;
-  }
-  class Two implements Clock {
-    now = (): number => 2;
-  }
-  class Named {
-    name = "named";
-  }
+  const ClockContract = apiary.contract<Clock>("clock");
 
-  it("starts empty, and is a set of services", () => {
-    const set = apiary.services();
-    expect(set[SERVICES]).toEqual([]);
-    expect(isServices(set)).toBe(true);
-    expect(isServices({})).toBe(false);
-    expect(isServices(null)).toBe(false);
+  it("is true for a class that names its contract", () => {
+    class SystemClock implements Clock {
+      static readonly contract = ClockContract;
+      now = (): number => 1;
+    }
+    class RequestClock implements Clock {
+      static readonly contract = ClockContract;
+      static readonly scoped = true;
+      now = (): number => 2;
+    }
+    expect(isService(SystemClock)).toBe(true);
+    expect(isService(RequestClock)).toBe(true);
+    const typed: ContractedService<Clock> = SystemClock;
+    expect(typed.contract).toBe(ClockContract);
   });
 
-  it("binds a class to a contract, and leaves the set it came from as it was", () => {
-    const empty = apiary.services();
-    const set = empty.provide(Clock, One).provide(Other, Named);
-    expect(empty[SERVICES]).toEqual([]);
-    expect(set[SERVICES]).toEqual([
-      { contract: Clock, service: One },
-      { contract: Other, service: Named },
-    ]);
+  it("is false for a class with no contract, and for a value that is not a class", () => {
+    class Bare {
+      now = (): number => 1;
+    }
+    class Wrong {
+      static readonly contract = "clock";
+    }
+    expect(isService(Bare)).toBe(false);
+    expect(isService(Wrong)).toBe(false);
+    expect(isService({ contract: ClockContract })).toBe(false);
+    expect(isService(undefined)).toBe(false);
   });
 
-  it("keeps the last class of a contract", () => {
-    const set = apiary.services().provide(Clock, One).provide(Clock, Two);
-    expect(set[SERVICES]).toEqual([{ contract: Clock, service: Two }]);
-  });
-
-  it("rejects a class that does not satisfy the contract", () => {
+  it("rejects, in the types, a class that does not satisfy its contract", () => {
+    class Named {
+      static readonly contract = ClockContract;
+      name = "named";
+    }
     // @ts-expect-error -- `Named` has no `now`
-    apiary.services().provide(Clock, Named);
+    const typed: ContractedService<Clock> = Named;
+    expect(isService(typed)).toBe(true);
   });
 });
 

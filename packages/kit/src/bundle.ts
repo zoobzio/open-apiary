@@ -4,15 +4,20 @@ import { join } from "node:path";
 
 import { build as obuild } from "obuild";
 
-import { CONTRACTS, SERVICES } from "./constant";
-import { contractsInput, entryPath, routeName, servicesPath } from "./emit";
+import { CONTRACTS, SERVICES, TYPES } from "./constant";
+import {
+  contractsPath,
+  entryPath,
+  routeName,
+  servicesPath,
+  typesPath,
+} from "./emit";
 
 /**
  * The inputs of the bundler, by output name. `index` is the entry module.
  * `routes/<id>` is the source file of one endpoint, or the stub of an
- * endpoint of a preset. `contracts` is the contracts file, or the generated
- * module that joins it with the contracts of the presets. `services` is the
- * generated services module.
+ * endpoint of a preset. `contracts`, `services`, and `types` are the
+ * generated modules of each.
  */
 export const inputs = (kit: Kit): { [name: string]: string } => {
   const map: { [name: string]: string } = {
@@ -21,12 +26,14 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
   for (const endpoint of kit.endpoints) {
     map[routeName(endpoint.id)] = endpoint.file;
   }
-  const contracts = contractsInput(kit);
-  if (contracts !== undefined) {
-    map[CONTRACTS] = contracts;
+  if (kit.declares !== undefined) {
+    map[CONTRACTS] = join(kit.root, contractsPath());
   }
   if (kit.provides !== undefined) {
     map[SERVICES] = join(kit.root, servicesPath());
+  }
+  if (kit.typed === true) {
+    map[TYPES] = join(kit.root, typesPath());
   }
   return map;
 };
@@ -39,11 +46,12 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
  *   dynamic import for each route module.
  * - `routes/<id>.mjs`, one module for each endpoint. Its default export is
  *   the endpoint.
- * - `contracts.mjs`, the contracts of the services, when the config names a
- *   contracts file or a preset has one. A server imports it to register its
- *   service classes.
- * - `services.mjs`, the list of the sets of services, when the config names
- *   a services file or a preset has one. The bundle imports it.
+ * - `contracts.mjs`, the contracts of the services, when the source or a
+ *   preset has some. A later layer imports them to fill or to resolve one.
+ * - `services.mjs`, the list of the service classes, when the source or a
+ *   preset has some. The bundle imports it.
+ * - `types.mjs`, an empty module beside `types.d.mts`, when the source or a
+ *   preset has types.
  * - `_chunks/*.mjs`, the code that two or more route modules import. The
  *   bundler writes each shared module once, so the route modules that import
  *   it share one instance at runtime.

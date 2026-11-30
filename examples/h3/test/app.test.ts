@@ -2,7 +2,6 @@ import { toWebHandler } from "h3";
 import { describe, expect, it } from "vitest";
 
 import { makeApp } from "../src/app.ts";
-import { trail } from "../src/services.ts";
 
 const handle = toWebHandler(makeApp());
 
@@ -34,7 +33,7 @@ describe("the h3 example", () => {
   });
 
   it("serves the endpoint of the preset, with the clock that the preset ships", async () => {
-    // The server registers no clock: the bundle of the API carries it.
+    // The server registers no service: the bundle of the API carries them.
     const res = await send("/api/time");
     expect(res.status).toBe(200);
     const { time } = await res.json();
@@ -103,8 +102,18 @@ describe("the h3 example", () => {
     expect((await res.json()).error).toBe("not_found");
   });
 
-  it("writes the notes of each request to the trail when the request ends", () => {
-    expect(trail).toEqual([`writer: created ${id}`, `writer: removed ${id}`]);
+  it("writes the notes of each request to the trail when the request ends", async () => {
+    // The audit of a request is scoped, and the trail is a singleton: both
+    // are services of the API package, and the server registered neither.
+    const res = await send("/api/audit", { token: "auditor-token" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([
+      `writer: created ${id}`,
+      `writer: removed ${id}`,
+    ]);
+    expect((await send("/api/audit", { token: "writer-token" })).status).toBe(
+      403,
+    );
   });
 
   it("serves the document and the docs page", async () => {

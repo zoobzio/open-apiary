@@ -15,6 +15,15 @@ export const PROJECT = fileURLToPath(new URL("project", FIXTURES));
 /** The absolute source directory of the fixture project. */
 export const SOURCE = join(PROJECT, "src");
 
+/** The absolute endpoints directory of the fixture project. */
+export const ENDPOINTS = join(SOURCE, "endpoints");
+
+/**
+ * The absolute root of the fixture whose source breaks the rules of the
+ * layout: a file of each directory that is not what the directory holds.
+ */
+export const STRAYS = fileURLToPath(new URL("strays", FIXTURES));
+
 /**
  * A fake project root for the tests that build `Found` objects in memory. No
  * file lives there. Issues name files relative to it.

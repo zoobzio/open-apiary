@@ -94,9 +94,9 @@ export type EndpointOf<
  * integration turns a request into a raw input and a caller, and sends what
  * the service answers.
  *
- * The service also holds the container of the API. A server registers its
- * service classes with `register`, and each call resolves them through its
- * context.
+ * The service also holds the container of the API, with the classes that
+ * the bundle ships: the services of the package and of its presets. Each
+ * call resolves them through its context.
  */
 export interface Apiary<B extends Bundle = Bundle> {
   /**
@@ -150,20 +150,24 @@ export interface Apiary<B extends Bundle = Bundle> {
   ) => Promise<Result<unknown>>;
 
   /**
-   * Registers a service class under a contract, for the handlers to resolve
-   * with `ctx.resolve`. The class builds a value that satisfies the
-   * interface of the contract. Its static `scoped` is the switch of its
-   * lifetime: absent or `false`, the service is a singleton that the first
-   * resolve builds; `true`, each call builds its own. Returns the service,
-   * so the calls chain.
+   * Checks that a class fills every contract of the bundle. An integration
+   * calls it when it mounts the service, so a server fails at startup. Each
+   * `invoke` and `respond` runs it too, until it passes once.
+   *
+   * @throws UnfilledContractsError when a contract has no class. The error
+   * lists every such contract.
+   */
+  check: () => void;
+
+  /**
+   * Registers a service class under a contract, in place of the class that
+   * the bundle ships under it. It is for a test, which puts a fake where
+   * the service was: an API fills its contracts with the classes under its
+   * `services/`. Returns the service, so the calls chain.
    *
    * ```ts
-   * const apiary = makeApiary(bundle)
-   *   .register(Users, MemoryUsers)
-   *   .register(Audit, RequestAudit);
+   * const apiary = makeApiary(bundle).register(UsersContract, FakeUsers);
    * ```
-   *
-   * A class that the bundle ships under the contract gives way to it.
    *
    * @throws DuplicateServiceError when the contract has a registered class
    * already, or when a call built its singleton already.

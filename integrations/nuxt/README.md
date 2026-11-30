@@ -22,19 +22,10 @@ export default defineNuxtConfig({
 - `package` names the package that `apiary build` produced. It exports
   `./manifest.json`, `./openapi.json`, and `./routes/*`.
 - `base` is the path the API mounts at. The default is `/api`.
-- `services` is the file that registers the service classes of the API,
-  relative to the root of the app. Its default export takes the service.
-  The module calls it once, when the server makes the service.
 
-```ts
-// server/services.ts
-import type { Apiary } from "open-apiary";
-import { Users } from "@acme/api/contracts";
-
-export default (apiary: Apiary) => {
-  apiary.register(Users, PostgresUsers);
-};
-```
+The app registers no service. The package holds the classes of the API and
+of its presets, under its `services/`, and the module hands them to the
+service.
 
 The module reads the manifest of the package at build time. It makes one
 `Apiary` service for the server, in a virtual module, over the data of the
@@ -57,6 +48,9 @@ it registers:
 When the manifest lists services, the module also imports `<package>/services`
 and hands the list to the service, so the classes that the API and its
 presets ship fill their contracts. The package then exports `./services`.
+When the manifest lists contracts, the server checks that a class fills
+each one as it makes the service, and fails with `UnfilledContractsError`
+for those that none does.
 
 The module reads the built package, so run `apiary build` before the build
 of the app, and again after a change of the API.

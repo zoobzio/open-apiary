@@ -10,7 +10,6 @@ of a request is.
 ```
 src/app.ts      the service, the h3 app with its router, and a 404 for the rest
 src/auth.ts     the caller of a request, from its bearer token
-src/services.ts the classes of the services: the directory, the audit trail
 src/server.ts   the Node server over the app
 ```
 
@@ -26,8 +25,9 @@ The server runs the TypeScript files with Node, with no build of its own.
 
 ## Try
 
-The example knows two tokens: `reader-token` has `users:read`, and
-`writer-token` has `users:read` and `users:write`.
+The example knows three tokens: `reader-token` has `users:read`,
+`writer-token` has `users:read` and `users:write`, and `auditor-token` has
+`audit:read`.
 
 ```sh
 curl localhost:3000/api/health
@@ -41,6 +41,9 @@ curl -X POST localhost:3000/api/users \
 
 curl localhost:3000/api/users \
   -H 'authorization: Bearer reader-token'        # 200
+
+curl localhost:3000/api/audit \
+  -H 'authorization: Bearer auditor-token'       # 200: what the calls noted
 ```
 
 `http://localhost:3000/api/docs` is a Scalar page over the document, and
@@ -52,12 +55,9 @@ curl localhost:3000/api/users \
 import bundle from "@open-apiary/example-api";
 import document from "@open-apiary/example-api/openapi.json" with { type: "json" };
 import { createApiaryRouter } from "@open-apiary/h3";
-import { Audit, Users } from "@open-apiary/example-api/contracts";
 import { makeApiary } from "open-apiary";
 
-const apiary = makeApiary(bundle, { document })
-  .register(Users, MemoryUsers)
-  .register(Audit, RequestAudit);
+const apiary = makeApiary(bundle, { document });
 
 app.use(createApiaryRouter(apiary, { base: "/api", caller: callerOf }));
 ```
@@ -67,9 +67,8 @@ route module. The service holds them. The router registers one route for
 each endpoint, and the service imports a module at the first request to its
 route.
 
-The API names its services by contract, and the server registers a class
-under each. `MemoryUsers` is a singleton: the service builds it at the first
-request that resolves it, so a user that one route makes, another route
-finds. `RequestAudit` has `static readonly scoped = true`: each request
-builds its own from the context of the call, so it knows the caller, and its
-`dispose` writes the notes of the request when the handler ends.
+The server registers no service. The API package holds a class for each of
+its contracts, under its `services/`, and the bundle carries them with the
+clock of the preset. The router checks, as it is made, that a class fills
+every contract, so a contract that no layer fills stops the server at
+startup.

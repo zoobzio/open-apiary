@@ -102,9 +102,9 @@ export interface Container<C extends Resolver = Resolver> {
   ) => Container<C>;
 
   /**
-   * Provides the class of a contract that no server registered a class
-   * under: the default of the contract. An API ships the classes of its own
-   * services this way. A later `provide` replaces an earlier one, and a
+   * Provides the class of a contract: the one that a resolve builds unless
+   * a `register` put another in its place. The service of an API provides
+   * the classes of its bundle this way. A later `provide` replaces an earlier one, and a
    * `register` replaces both, at any time before the first resolve builds
    * the service. Returns the container.
    *

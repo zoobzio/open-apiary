@@ -1,12 +1,15 @@
 import type {
   BuildOptions,
   Found,
+  FoundContracts,
+  FoundService,
   GenerateOptions,
   Kit,
   KitConfig,
   Output,
 } from "./types";
 
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -20,11 +23,14 @@ import {
   manifest,
   services as servicesModule,
   servicesPath,
+  types as typesModule,
+  typesPath,
 } from "./emit";
 import { loadConfig } from "./load";
+import { checkExports } from "./package";
 import { derive } from "./openapi";
 import { compose, loadPreset, readPresets, stub } from "./preset";
-import { scan, scanServices } from "./scan";
+import { scan, scanContracts, scanServices, walk } from "./scan";
 import { json, record } from "./util";
 import { validateConfig, validateSource } from "./validate";
 
@@ -60,6 +66,10 @@ const identity = async (
  * bundler. A consumer that wants the endpoints or the document without a
  * bundle, such as a framework module, calls this one.
  *
+ * The scan follows the layout of the source directory: an endpoint in each
+ * file under `endpoints/`, a service class in each file under `services/`,
+ * the contracts under `contracts/`, and the types under `types/`.
+ *
  * @param config - The kit config.
  * @param options - The project root and the identity of the project.
  * @throws InvalidConfigError when the config breaks a rule. The function
@@ -68,16 +78,18 @@ const identity = async (
  * @throws InvalidSourceError when the source breaks a rule.
  */
 export const generate = async (
-  config: KitConfig,
+  config: KitConfig = {},
   options: GenerateOptions = {},
 ): Promise<Kit> => {
   const root = resolve(options.cwd ?? process.cwd());
   const paths = validateConfig(config, root);
-  const { source, outDir, contracts, services } = paths;
+  const { outDir } = paths;
   const presets = readPresets(paths.presets, root);
 
   const found: Found =
-    source === undefined ? { endpoints: [], files: [] } : await scan(source);
+    paths.endpoints === undefined
+      ? { endpoints: [], files: [] }
+      : await scan(paths.endpoints, root);
   const inherited = [];
   for (const preset of presets) {
     inherited.push(...(await loadPreset(preset, root)));
@@ -89,17 +101,28 @@ export const generate = async (
   );
   const openapi = derive(endpoints, config, options, root);
 
-  const keys = new Set(
-    presets.flatMap(({ manifest }) => manifest.services ?? []),
-  );
-  for (const key of services === undefined
-    ? []
-    : await scanServices(services)) {
-    keys.add(key);
-  }
-  const provided =
-    services !== undefined ||
-    presets.some(({ manifest }) => manifest.services !== undefined);
+  const services: FoundService[] =
+    paths.services === undefined
+      ? []
+      : await scanServices(paths.services, root);
+  const contracts: FoundContracts =
+    paths.contracts === undefined
+      ? { files: [], keys: [] }
+      : await scanContracts(paths.contracts, root);
+  const types = paths.types === undefined ? [] : await walk(paths.types);
+
+  /** The keys of the presets and of the source, with no key twice, in order. */
+  const keysOf = (kind: "services" | "contracts", own: string[]): string[] =>
+    [
+      ...new Set([
+        ...presets.flatMap(({ manifest }) => manifest[kind] ?? []),
+        ...own,
+      ]),
+    ].sort();
+  /** Whether the source or a preset has a module of the kind. */
+  const has = (kind: "services" | "contracts" | "types", own: unknown[]) =>
+    own.length > 0 ||
+    presets.some(({ manifest }) => manifest[kind] !== undefined);
 
   return {
     endpoints,
@@ -107,10 +130,20 @@ export const generate = async (
     root,
     outDir,
     files: found.files,
-    ...(contracts !== undefined && { contracts }),
-    ...(services !== undefined && { services }),
+    ...(services.length > 0 && { services }),
+    ...(contracts.files.length > 0 && { contracts: contracts.files }),
+    ...(types.length > 0 && { types }),
     ...(presets.length > 0 && { presets }),
-    ...(provided && { provides: [...keys].sort() }),
+    ...(has("services", services) && {
+      provides: keysOf(
+        "services",
+        services.map(({ key }) => key),
+      ),
+    }),
+    ...(has("contracts", contracts.files) && {
+      declares: keysOf("contracts", contracts.keys),
+    }),
+    ...(has("types", types) && { typed: true }),
   };
 };
 
@@ -136,16 +169,25 @@ const list = async (dir: string, base = dir): Promise<string[]> => {
 
 /**
  * Runs the whole build. The function loads the config, generates the kit,
- * empties the output directory, writes the entry module and the stub of each
+ * checks the `exports` of the `package.json`, empties the output directory, writes the entry module and the stub of each
  * endpoint of a preset, bundles them and the route modules, and writes the
  * manifest and the OpenAPI document beside them. The CLI runs this function.
  *
  * @param options - The root and the config path.
+ * @throws MissingConfigError when the options name a config file that does
+ * not exist. A root with no `apiary.config.ts` builds with an empty config.
+ * @throws InvalidPackageError when the `package.json` does not export what
+ * the build writes. The function throws before it writes a file.
  */
 export const build = async (options: BuildOptions = {}): Promise<Output> => {
   const root = resolve(options.root ?? process.cwd());
-  const config = await loadConfig(resolve(root, options.config ?? FILENAME));
+  const file = resolve(root, options.config ?? FILENAME);
+  const config =
+    options.config === undefined && !existsSync(file)
+      ? {}
+      : await loadConfig(file);
   const kit = await generate(config, { cwd: root, ...(await identity(root)) });
+  checkExports(kit);
 
   const out = join(root, kit.outDir);
   await rm(out, { recursive: true, force: true });
@@ -165,6 +207,10 @@ export const build = async (options: BuildOptions = {}): Promise<Output> => {
   const contracts = contractsModule(kit);
   if (contracts !== undefined) {
     await write(join(root, contractsPath()), contracts);
+  }
+  const types = typesModule(kit);
+  if (types !== undefined) {
+    await write(join(root, typesPath()), types);
   }
 
   await bundle(kit);

@@ -3,7 +3,7 @@ import type { Manifest, ManifestEntry } from "open-apiary";
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import {
   addServerHandler,
@@ -22,35 +22,20 @@ import { ENGINE, OPENAPI, OPTIONS, ROUTES } from "./constant";
  *   reads its `manifest.json` at build time and makes one service over its
  *   route modules.
  * - `base` is the path that the API mounts at. Defaults to `/api`.
- * - `services` is the file that registers the service classes of the API,
- *   relative to the root of the app. Its default export takes the service,
- *   and the module calls it once, when the server makes the service.
  *
  * ```ts
  * export default defineNuxtConfig({
  *   modules: ["@open-apiary/nuxt"],
- *   openApiary: {
- *     package: "@acme/api",
- *     base: "/api",
- *     services: "./server/services.ts",
- *   },
+ *   openApiary: { package: "@acme/api", base: "/api" },
  * });
  * ```
  *
- * ```ts
- * // server/services.ts
- * import type { Apiary } from "open-apiary";
- * import { Users } from "@acme/api/contracts";
- *
- * export default (apiary: Apiary) => {
- *   apiary.register(Users, PostgresUsers);
- * };
- * ```
+ * The app registers no service: the package holds the classes of the API
+ * and of its presets, under its `services/`.
  */
 export interface ModuleOptions {
   package?: string;
   base?: string;
-  services?: string;
 }
 
 /** One server handler that the module registers for an endpoint. */
@@ -106,26 +91,22 @@ export const routesOf = (
  * first request to its route. The module does not import the entry of the
  * package. When the manifest lists services, the module imports the
  * services module of the package and hands it over in the bundle, so the
- * service holds the classes that the package and its presets ship. With a
- * services file, the module imports its default export and calls it with
- * the service, so the classes are registered before the first call.
+ * service holds the classes that the package and its presets ship. When the
+ * manifest lists contracts, the module hands their keys over too, and
+ * checks that a class fills each one: the server fails when it makes the
+ * service, with every open contract, and not at the first resolve of one.
  *
  * @param manifest - The manifest of the package.
  * @param pkg - The name of the package.
  * @param runtime - The path of the runtime module that makes the service.
- * @param services - The path of the file that registers the service classes.
  */
 export const engineSource = (
   manifest: Manifest,
   pkg: string,
   runtime: string,
-  services?: string,
 ): string => {
   const lines = [
     `import { makeApiary } from ${JSON.stringify(runtime)};`,
-    ...(services === undefined
-      ? []
-      : [`import services from ${JSON.stringify(services)};`]),
     ...(manifest.services === undefined
       ? []
       : [`import shipped from ${JSON.stringify(`${pkg}/services`)};`]),
@@ -149,9 +130,12 @@ export const engineSource = (
   if (manifest.services !== undefined) {
     lines.push("  services: shipped,");
   }
+  if (manifest.contracts !== undefined) {
+    lines.push(`  contracts: ${JSON.stringify(manifest.contracts)},`);
+  }
   lines.push("});", "");
-  if (services !== undefined) {
-    lines.push("services(apiary);", "");
+  if (manifest.contracts !== undefined) {
+    lines.push("apiary.check();", "");
   }
   return lines.join("\n");
 };
@@ -261,23 +245,10 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       handler: resolver.resolve("./runtime/docs"),
     });
 
-    if (
-      options.services !== undefined &&
-      (typeof options.services !== "string" || options.services === "")
-    ) {
-      throw new Error(
-        "@open-apiary/nuxt: `services` is the path of the file that registers the service classes",
-      );
-    }
-    const services =
-      options.services === undefined
-        ? undefined
-        : resolve(root, options.services);
-
     const engine = resolver.resolve("./runtime/engine");
     addServerTemplate({
       filename: ENGINE,
-      getContents: () => engineSource(manifest, pkg, engine, services),
+      getContents: () => engineSource(manifest, pkg, engine),
     });
 
     const runtime = resolver.resolve("./runtime/route");

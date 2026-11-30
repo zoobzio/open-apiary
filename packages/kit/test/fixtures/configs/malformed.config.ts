@@ -1,2 +1,2 @@
-/** A config whose default export has no `source`. */
-export default { outDir: ".dist" };
+/** A config whose default export is not an object. */
+export default "./src";

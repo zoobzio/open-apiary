@@ -1,22 +1,29 @@
-import type { Found } from "./types";
+import type { Found, FoundContracts, FoundService } from "./types";
 
 import { readdir } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { extname, join, relative } from "node:path";
 
 import {
+  isContract,
   isEndpoint,
-  isServices,
+  isService,
   DEFINITION,
-  SERVICES,
 } from "@open-apiary/schema";
 import { createJiti } from "jiti";
 
 import { EXTENSIONS } from "./constant";
 import { InvalidSourceError } from "./error";
+import { record } from "./util";
 
-/** Whether a file name is a source file: a known extension, and not a declaration. */
+/** A file name of a test: `users.test.ts`, `users.spec.mjs`. */
+const TEST = /\.(test|spec)\.[^.]+$/;
+
+/**
+ * Whether a file name is a source file: a known extension, and not a
+ * declaration or a test.
+ */
 const isSource = (name: string): boolean => {
-  if (name.endsWith(".d.ts") || name.endsWith(".d.mts")) {
+  if (name.endsWith(".d.ts") || name.endsWith(".d.mts") || TEST.test(name)) {
     return false;
   }
   return (EXTENSIONS as readonly string[]).includes(extname(name));
@@ -24,7 +31,9 @@ const isSource = (name: string): boolean => {
 
 /**
  * Lists the source files under a directory, at every depth, in path order.
- * The walk skips `node_modules` and every entry whose name starts with a dot.
+ * The walk skips `node_modules`, every entry whose name starts with a dot or
+ * with `_`, and every test file: `*.test.*` and `*.spec.*`. A helper or a
+ * test can so sit beside the files that the build takes.
  *
  * @param dir - The absolute directory.
  */
@@ -32,7 +41,11 @@ export const walk = async (dir: string): Promise<string[]> => {
   const files: string[] = [];
   const entries = await readdir(dir, { withFileTypes: true });
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (entry.name.startsWith(".") || entry.name === "node_modules") {
+    if (
+      entry.name.startsWith(".") ||
+      entry.name.startsWith("_") ||
+      entry.name === "node_modules"
+    ) {
       continue;
     }
     const path = join(dir, entry.name);
@@ -45,42 +58,145 @@ export const walk = async (dir: string): Promise<string[]> => {
   return files;
 };
 
+/** Makes the importer of the scans. A TypeScript file needs no build. */
+const importer = () => createJiti(import.meta.url, { moduleCache: false });
+
 /**
- * Imports every source file under a directory and keeps the default exports
- * that are endpoints. Every other file is ignored. The function imports
- * through jiti, so a TypeScript file needs no build. An error that a file
- * throws while it runs reaches the caller.
+ * Imports every file under the endpoints directory. The default export of
+ * each one is an endpoint. An error that a file throws while it runs reaches
+ * the caller.
  *
- * @param source - The absolute source directory.
+ * @param dir - The absolute endpoints directory.
+ * @param root - The absolute project root. Issues name files relative to it.
+ * @throws InvalidSourceError when the default export of a file is not an
+ * endpoint. The error lists every such file.
  */
-export const scan = async (source: string): Promise<Found> => {
-  const jiti = createJiti(import.meta.url, { moduleCache: false });
+export const scan = async (dir: string, root: string = dir): Promise<Found> => {
+  const jiti = importer();
   const found: Found = { endpoints: [], files: [] };
-  for (const file of await walk(source)) {
+  const issues: string[] = [];
+  for (const file of await walk(dir)) {
     found.files.push(file);
     const value = await jiti.import<unknown>(file, { default: true });
     if (isEndpoint(value)) {
       found.endpoints.push({ file, definition: value[DEFINITION] });
+    } else {
+      issues.push(
+        `${relative(root, file)}: the default export is not an endpoint — export one, or start the name of a helper with "_"`,
+      );
     }
+  }
+  if (issues.length > 0) {
+    throw new InvalidSourceError(issues);
   }
   return found;
 };
 
 /**
- * Imports the services file of a config and returns the key of each
- * contract that its set fills, in the order of the bindings.
+ * Imports every file under the services directory. The default export of
+ * each one is a service: a class whose static `contract` is the contract
+ * that it fills.
  *
- * @param file - The absolute services file.
- * @throws InvalidSourceError when the default export of the file is not a
- * set that `apiary.services()` made.
+ * @param dir - The absolute services directory.
+ * @param root - The absolute project root. Issues name files relative to it.
+ * @returns The services, in path order.
+ * @throws InvalidSourceError when the default export of a file is not a
+ * service, or when two files fill one contract.
  */
-export const scanServices = async (file: string): Promise<string[]> => {
-  const jiti = createJiti(import.meta.url, { moduleCache: false });
-  const value = await jiti.import<unknown>(file, { default: true });
-  if (!isServices(value)) {
-    throw new InvalidSourceError([
-      `${file}: the services file has no set of services as its default export — export \`apiary.services()\``,
-    ]);
+export const scanServices = async (
+  dir: string,
+  root: string = dir,
+): Promise<FoundService[]> => {
+  const jiti = importer();
+  const found: FoundService[] = [];
+  const holders = new Map<string, string>();
+  const issues: string[] = [];
+  for (const file of await walk(dir)) {
+    const where = relative(root, file);
+    const value = await jiti.import<unknown>(file, { default: true });
+    if (!isService(value)) {
+      issues.push(
+        `${where}: the default export is not a service — export a class with \`static readonly contract\`, or start the name of a helper with "_"`,
+      );
+      continue;
+    }
+    const { key } = value.contract;
+    const holder = holders.get(key);
+    if (holder !== undefined) {
+      issues.push(
+        `${where}: the contract "${key}" is also filled by ${holder}`,
+      );
+      continue;
+    }
+    holders.set(key, where);
+    found.push({ file, key });
   }
-  return value[SERVICES].map((binding) => binding.contract.key);
+  if (issues.length > 0) {
+    throw new InvalidSourceError(issues);
+  }
+  return found;
+};
+
+/**
+ * Imports every file under the contracts directory and reads the contracts
+ * that each one exports. The build exports every export of every file from
+ * one module, so a name is exported once.
+ *
+ * @param dir - The absolute contracts directory.
+ * @param root - The absolute project root. Issues name files relative to it.
+ * @throws InvalidSourceError when a file exports no contract, exports one
+ * by default, or shares the name of an export or the key of a contract with
+ * another file.
+ */
+export const scanContracts = async (
+  dir: string,
+  root: string = dir,
+): Promise<FoundContracts> => {
+  const jiti = importer();
+  const files = await walk(dir);
+  const names = new Map<string, string>();
+  const keys = new Map<string, string>();
+  const issues: string[] = [];
+  for (const file of files) {
+    const where = relative(root, file);
+    const module = await jiti.import<unknown>(file);
+    let count = 0;
+    for (const [name, value] of Object.entries(record(module) ? module : {})) {
+      if (name === "default") {
+        if (isContract(value)) {
+          issues.push(
+            `${where}: the contract "${value.key}" is the default export — export it by name, since a consumer imports it by name`,
+          );
+        }
+        continue;
+      }
+      const other = names.get(name);
+      if (other !== undefined) {
+        issues.push(`${where}: the export \`${name}\` is also in ${other}`);
+      } else {
+        names.set(name, where);
+      }
+      if (!isContract(value)) {
+        continue;
+      }
+      count += 1;
+      const holder = keys.get(value.key);
+      if (holder !== undefined && holder !== where) {
+        issues.push(
+          `${where}: the contract key "${value.key}" is also used in ${holder}`,
+        );
+      } else {
+        keys.set(value.key, where);
+      }
+    }
+    if (count === 0) {
+      issues.push(
+        `${where}: the file exports no contract — export \`apiary.contract()\` by name, or start the name of a helper with "_"`,
+      );
+    }
+  }
+  if (issues.length > 0) {
+    throw new InvalidSourceError(issues);
+  }
+  return { files, keys: [...keys.keys()].sort() };
 };

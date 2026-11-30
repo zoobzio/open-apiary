@@ -15,35 +15,74 @@ integration, a Nuxt module, and an example API package.
 
 ## Anatomy
 
-An endpoint is the default export of a module. The route, the validators,
-and the output validator are the arguments. The handler and the metadata are
-method calls:
+An API is a directory with a fixed layout. The build knows where each thing
+is, so a config names no file:
+
+```
+apiary.config.ts      the presets, the security scheme, the OpenAPI info
+src/
+  endpoints/          one endpoint in each file, as its default export
+  services/           one service class in each file, as its default export
+  contracts/          the contracts of the services, as named exports
+  types/              the interfaces of the contracts
+```
+
+An endpoint is the default export of a file under `endpoints/`. The route,
+the validators, and the output validator are the arguments. The handler and
+the metadata are method calls:
 
 ```ts
+// src/endpoints/users/get.ts
 import { apiary } from "open-apiary";
 import { z } from "zod";
 
-import { User } from "../schemas";
-import { users } from "../services/users";
+import { UsersContract } from "../../contracts/users";
+import { User } from "../../schemas";
 
 export default apiary
   .GET("/users/{id}", { path: z.object({ id: z.uuid() }) }, User)
-  .handle((_ctx, input) => users.find(input.path.id))
+  .handle((ctx, input) => ctx.resolve(UsersContract).find(input.path.id))
   .withScopes("users:read")
   .withTags("users")
   .withSpec({ summary: "Get a user" });
 ```
 
-The folder structure means nothing. `apiary.config.ts` names the source
-directory, and the kit imports every module under it. A module whose
-default export is an endpoint becomes a route:
+A service is three files: the interface, the contract that names it, and
+the class that fills the contract. The class is the default export of a file
+under `services/`, and its static `contract` says which contract it fills:
+
+```ts
+// src/types/users.ts
+export interface Users {
+  find(id: string): User | undefined;
+}
+
+// src/contracts/users.ts
+export const UsersContract = apiary.contract<Users>("users");
+
+// src/services/users.ts
+export default class MemoryUsers implements Users {
+  static readonly contract = UsersContract;
+
+  find(id: string) { … }
+}
+```
+
+A class is a singleton. With `static readonly scoped = true`, each call
+builds its own, from the context of the call.
+
+The build fails for a file under `endpoints/` that exports no endpoint, and
+for a file under `services/` that exports no such class. It skips a name
+that starts with `_`, and a `*.test.*` or `*.spec.*` file, so a helper or a
+test sits beside the code. The route of an endpoint is in its code, and not
+in the path of its file.
+
+`apiary.config.ts` holds what is not a location. It is optional:
 
 ```ts
 import { defineConfig } from "@open-apiary/kit";
 
 export default defineConfig({
-  source: "./src",
-  outDir: ".dist",
   security: "bearer",
   openapi: {
     info: { title: "Example API" },
@@ -66,10 +105,15 @@ The build writes:
   routes/<id>.mjs    one module for each endpoint
   _chunks/*.mjs      the code that two or more routes share
   index.mjs          the bundle: the data of the manifest, and a lazy import of each route
+  contracts.mjs      every contract of the API
+  services.mjs       the service classes of the API
+  types.d.mts        every type under types/
   openapi.json       the OpenAPI document
 ```
 
-Each module has a declaration beside it. The package exports them:
+Each module has a declaration beside it. The package exports them, and the
+build fails, with the entries to set, when the `exports` of `package.json`
+leave one out:
 
 ```json
 {
@@ -78,6 +122,18 @@ Each module has a declaration beside it. The package exports them:
     "./routes/*": {
       "types": "./.dist/routes/*.d.mts",
       "import": "./.dist/routes/*.mjs"
+    },
+    "./contracts": {
+      "types": "./.dist/contracts.d.mts",
+      "import": "./.dist/contracts.mjs"
+    },
+    "./services": {
+      "types": "./.dist/services.d.mts",
+      "import": "./.dist/services.mjs"
+    },
+    "./types": {
+      "types": "./.dist/types.d.mts",
+      "import": "./.dist/types.mjs"
     },
     "./manifest.json": "./.dist/manifest.json",
     "./openapi.json": "./.dist/openapi.json"
@@ -129,19 +185,32 @@ app.use(createApiaryRouter(apiary, { base: "/api" }));
 ```
 
 An API takes other APIs in as presets. A preset is a package that
-`apiary build` wrote, and the config lists it by name:
+`apiary build` wrote, with the same layout, and the config lists it by
+name:
 
 ```ts
 export default defineConfig({
-  source: "./src",
   presets: ["@acme/auth-api"],
 });
 ```
 
-The build adds the endpoints of each preset to the routes and to the
-document. The services that a preset ships travel in the bundle and fill
-its contracts in the one container of the service, so a handler of the API
-resolves them as the handlers of the preset do.
+The presets are layers, in the order of the list, and the source of the API
+is the layer over them. A later layer replaces an endpoint of an earlier
+one on the same route, and a service of an earlier one for the same
+contract. A handler resolves a service by its contract, whichever layer
+holds the class:
+
+```ts
+import { MailerContract } from "@acme/auth-api/contracts";
+
+ctx.resolve(MailerContract).send(message);
+```
+
+A preset can name a contract and ship no class for it, such as a database.
+The API that takes the preset fills it with a file under its own
+`services/`. An app mounts one built package and registers no service. It
+fails at startup, with the key of each one, when a contract has no class in
+any layer.
 
 Under the service is `invoke`. It takes one endpoint and holds no state. It
 checks

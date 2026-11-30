@@ -30,13 +30,20 @@ import { defineApiaryRoute, normalize, toH3Route } from "./route";
  * prefix: `base` is the prefix. A request that no route takes passes to the
  * next handler of the app, so the app answers the 404.
  *
+ * The function checks that a class fills every contract of the service, so
+ * a server fails when it mounts the API, and not at the first request that
+ * resolves an open contract.
+ *
  * @param apiary - The service.
  * @param options - The base path, the caller, and the paths of the document.
+ * @throws UnfilledContractsError when a contract of the service has no
+ * class.
  */
 export const createApiaryRouter = <B extends Bundle>(
   apiary: Apiary<B>,
   options: RouterOptions = {},
 ): Router => {
+  apiary.check();
   const base = normalize(options.base ?? "");
   const router = createRouter();
 

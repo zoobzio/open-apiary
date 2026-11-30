@@ -1,21 +1,23 @@
 # @open-apiary/example-preset
 
 A preset: an API package that another API takes in by name. It is built as
-any API package is. What makes it complete on its own is that it ships the
-class of the one service that it needs.
+any API package is, from the same layout. It is complete on its own, since
+it ships the class of the one service that it needs.
 
 ## Layout
 
 ```
-apiary.config.ts  the kit config: the source, the contracts file, the services file
-src/contracts.ts  the contract of the clock
-src/services.ts   the class of the clock, and the set of services of the preset
-src/time.ts       GET /time
+apiary.config.ts          the OpenAPI info
+src/types/clock.ts        the interface of the clock
+src/contracts/clock.ts    ClockContract
+src/services/clock.ts     SystemClock, the class that fills the contract
+src/endpoints/time.ts     GET /time
 ```
 
-`src/services.ts` exports `apiary.services().provide(Clock, SystemClock)` by
-default. The build writes it as `services.mjs` and holds it in the bundle,
-so `makeApiary` provides the class to its container.
+`src/services/clock.ts` exports the class by default, with
+`static readonly contract = ClockContract`. The build finds it there,
+writes it to `services.mjs`, and holds it in the bundle, so `makeApiary`
+provides the class to its container.
 
 ## Use
 
@@ -24,15 +26,15 @@ its config:
 
 ```ts
 export default defineConfig({
-  source: "./src",
   presets: ["@open-apiary/example-preset"],
 });
 ```
 
-Its build then serves `GET /time`, exports `Clock` from its own contracts
-module, and carries `SystemClock` in its bundle. A handler of that API
-resolves the clock with `ctx.resolve(Clock)`. A server replaces the class
-with `apiary.register(Clock, OtherClock)`.
+Its build then serves `GET /time`, exports `ClockContract` from its own
+contracts module and `Clock` from its own types module, and carries
+`SystemClock` in its bundle. A handler of that API resolves the clock with
+`ctx.resolve(ClockContract)`. To replace the class, that API puts one of
+its own under `services/`, with the same static `contract`.
 
 `open-apiary` and `zod` are peer dependencies, so the preset and the API
 that takes it run one copy of each.

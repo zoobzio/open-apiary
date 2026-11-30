@@ -57,7 +57,10 @@ export const packageOf = (preset: string): string =>
 const exported = (preset: string, file: string): string =>
   `.${preset.slice(packageOf(preset).length)}/${file}`;
 
-/** Whether a value is a manifest: an `endpoints` list of entries with an id. */
+/**
+ * Whether a value is a manifest: an `endpoints` list of entries with an id,
+ * and lists of keys under `services` and `contracts` when it has them.
+ */
 const isManifest = (value: unknown): value is Manifest => {
   return (
     record(value) &&
@@ -65,7 +68,8 @@ const isManifest = (value: unknown): value is Manifest => {
     value.endpoints.every(
       (entry) => record(entry) && typeof entry.id === "string",
     ) &&
-    (value.services === undefined || Array.isArray(value.services))
+    (value.services === undefined || Array.isArray(value.services)) &&
+    (value.contracts === undefined || Array.isArray(value.contracts))
   );
 };
 

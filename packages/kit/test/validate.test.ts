@@ -19,94 +19,86 @@ const secured = {
 };
 
 describe("validateConfig", () => {
-  it("returns the absolute source and the default output directory", () => {
-    expect(validateConfig({ source: "./src" }, PROJECT)).toEqual({
+  it("returns the source, the directories of its layout, and the default output directory", () => {
+    const expected = {
       source: join(PROJECT, "src"),
+      endpoints: join(PROJECT, "src", "endpoints"),
+      services: join(PROJECT, "src", "services"),
+      contracts: join(PROJECT, "src", "contracts"),
+      types: join(PROJECT, "src", "types"),
+      outDir: ".dist",
+      presets: [],
+    };
+    expect(validateConfig({ source: "./src" }, PROJECT)).toEqual(expected);
+    // The source defaults to `./src`.
+    expect(validateConfig({}, PROJECT)).toEqual(expected);
+  });
+
+  it("leaves out a directory of the layout that the source lacks", () => {
+    expect(validateConfig({ source: "./src/endpoints" }, PROJECT)).toEqual({
+      source: join(PROJECT, "src", "endpoints"),
+      // The only directory of the layout there is the `users` of the
+      // fixture, which is none of the four.
       outDir: ".dist",
       presets: [],
     });
   });
 
   it("normalizes the output directory relative to the root", () => {
-    expect(
-      validateConfig({ source: "src", outDir: "./out/" }, PROJECT),
-    ).toEqual({ source: join(PROJECT, "src"), outDir: "out", presets: [] });
-    expect(
-      validateConfig({ source: "src", outDir: "a/../build/api" }, PROJECT)
-        .outDir,
-    ).toBe(join("build", "api"));
+    expect(validateConfig({ outDir: "./out/" }, PROJECT).outDir).toBe("out");
+    expect(validateConfig({ outDir: "a/../build/api" }, PROJECT).outDir).toBe(
+      join("build", "api"),
+    );
   });
 
-  it("takes presets with no source, and resolves a services file", () => {
+  it("takes presets with no source directory", () => {
     expect(
-      validateConfig(
-        { presets: ["@acme/a", "@acme/b"], services: "./src/config.ts" },
-        PROJECT,
-      ),
-    ).toEqual({
-      outDir: ".dist",
-      services: join(PROJECT, "src", "config.ts"),
-      presets: ["@acme/a", "@acme/b"],
-    });
+      validateConfig({ presets: ["@acme/a", "@acme/b"] }, join(PROJECT, "src")),
+    ).toEqual({ outDir: ".dist", presets: ["@acme/a", "@acme/b"] });
   });
 
-  it("rejects a config with no source and no preset", () => {
+  it("rejects a project with no source directory and no preset", () => {
+    const root = join(PROJECT, "src");
     for (const config of [{}, { presets: [] }]) {
       expect(
-        thrown(() => validateConfig(config, PROJECT), InvalidConfigError)
-          .issues,
-      ).toEqual(["the config needs a `source`, `presets`, or both"]);
+        thrown(() => validateConfig(config, root), InvalidConfigError).issues,
+      ).toEqual([
+        `the project has no source directory at ${join(root, "src")}, and the config lists no \`presets\``,
+      ]);
     }
   });
 
-  it("rejects presets that are not package names, a preset listed twice, and a missing services file", () => {
+  it("rejects presets that are not package names, and a preset listed twice", () => {
     expect(
       thrown(
-        () =>
-          validateConfig(
-            { source: "./src", presets: [""], services: "./absent.ts" },
-            PROJECT,
-          ),
+        () => validateConfig({ presets: [""] }, PROJECT),
         InvalidConfigError,
       ).issues,
-    ).toEqual([
-      "`presets` must be a list of package names",
-      `\`services\` is not a file: ${join(PROJECT, "absent.ts")}`,
-    ]);
+    ).toEqual(["`presets` must be a list of package names"]);
     expect(
       thrown(
-        () =>
-          validateConfig(
-            { source: "./src", presets: ["@acme/a", "@acme/a"] },
-            PROJECT,
-          ),
+        () => validateConfig({ presets: ["@acme/a", "@acme/a"] }, PROJECT),
         InvalidConfigError,
       ).issues,
     ).toEqual(['`presets` lists "@acme/a" twice']);
   });
 
+  it.each(["contracts", "services"])(
+    "rejects `%s`, which the layout of the source replaced",
+    (key) => {
+      const error = thrown(
+        () => validateConfig({ [key]: `./src/${key}.ts` } as object, PROJECT),
+        InvalidConfigError,
+      );
+      expect(error.issues).toEqual([
+        `\`${key}\` is not a member of the config: the build takes every file under \`${key}/\` of the source directory`,
+      ]);
+    },
+  );
+
   it("accepts a security scheme that the components declare", () => {
     expect(() => validateConfig(secured, PROJECT)).not.toThrow();
   });
-
-  it("resolves a contracts file against the root", () => {
-    expect(
-      validateConfig({ source: "./src", contracts: "src/helpers.ts" }, PROJECT)
-        .contracts,
-    ).toBe(join(PROJECT, "src", "helpers.ts"));
-  });
-
-  it.each(["", "./src", "./src/nowhere.ts"])(
-    "rejects the contracts %j, which is not a file",
-    (contracts) => {
-      const error = thrown(
-        () => validateConfig({ source: "./src", contracts }, PROJECT),
-        InvalidConfigError,
-      );
-      expect(error.issues).toHaveLength(1);
-      expect(error.issues[0]).toContain("`contracts`");
-    },
-  );
 
   it("rejects an empty source", () => {
     expect(() => validateConfig({ source: "" }, PROJECT)).toThrow(

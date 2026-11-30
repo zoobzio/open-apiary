@@ -1,7 +1,7 @@
 # @open-apiary/container
 
-The service container. A contract names a service, a server registers a
-class under it, and a handler resolves it. The package knows nothing of
+The service container. A contract names a service, a class fills it, and a
+handler resolves it. The package knows nothing of
 endpoints or HTTP: [`@open-apiary/core`](../core) holds one container in each
 `Apiary` service and opens one scope for each call. The public
 [`open-apiary`](../open-apiary) package re-exports it.
@@ -17,8 +17,11 @@ import { apiary } from "open-apiary";
 export interface Users {
   find(id: string): User | undefined;
 }
-export const Users = apiary.contract<Users>("users");
+export const UsersContract = apiary.contract<Users>("users");
 ```
+
+In an API, the interface is a file under `types/` and the contract a file
+under `contracts/`.
 
 The key is the identity. Two contracts with one key name one service, so a
 package that loads twice still shares it.
@@ -26,19 +29,24 @@ package that loads twice still shares it.
 ## A service
 
 A service is a class that satisfies the interface of its contract. The
-static `scoped` is the switch of its lifetime.
+static `scoped` is the switch of its lifetime. In an API, a class is the
+default export of a file under `services/`, and its static `contract` names
+the contract that it fills, so the build provides it and no code registers
+it.
 
 ```ts
 import type { Context, Resolver } from "open-apiary";
 
 /** A singleton: built at the first resolve, and kept. */
 class MemoryUsers implements Users {
+  static readonly contract = UsersContract;
   constructor(ctx: Resolver) {}
   find(id: string) { … }
 }
 
 /** Scoped: built once for each call, from the context of the call. */
 class RequestAudit implements Audit {
+  static readonly contract = AuditContract;
   static readonly scoped = true;
   constructor(ctx: Context) { … }
   async dispose() { … }
@@ -61,24 +69,23 @@ constructor. Every service is disposed even when one fails.
 ## Register and resolve
 
 ```ts
-const apiary = makeApiary(bundle)
-  .register(Users, MemoryUsers)
-  .register(Audit, RequestAudit);
+export default apiary
+  .GET("/users/{id}", { path: Id }, User)
+  .handle((ctx, input) => ctx.resolve(UsersContract).find(input.path.id));
 ```
 
 ```ts
-export default apiary
-  .GET("/users/{id}", { path: Id }, User)
-  .handle((ctx, input) => ctx.resolve(Users).find(input.path.id));
+// A test puts a fake where the service was.
+const apiary = makeApiary(bundle).register(UsersContract, FakeUsers);
 ```
 
 `register` rejects a class that does not satisfy the interface of the
 contract, at compile time. `resolve` returns the service, typed by the
 contract, or throws.
 
-`provide` sets the default class of a contract. An API ships the classes of
-its own services this way, through the bundle. A later `provide` replaces
-an earlier one, and a `register` replaces both.
+`provide` sets the class of a contract. `makeApiary` provides the classes
+of the bundle this way: those of the presets, then those of the API. A
+later `provide` replaces an earlier one, and a `register` replaces both.
 
 | Error                      | Thrown when                                              |
 | -------------------------- | -------------------------------------------------------- |
@@ -96,10 +103,10 @@ which answers 500.
 ```ts
 import { contract, makeContainer } from "@open-apiary/container";
 
-const container = makeContainer<Ctx>().register(Users, MemoryUsers);
+const container = makeContainer<Ctx>().register(UsersContract, MemoryUsers);
 
 const scope = container.scope({ name: "job-1" });
-scope.context.resolve(Users);
+scope.context.resolve(UsersContract);
 await scope.dispose();
 await container.dispose();
 ```

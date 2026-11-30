@@ -1,8 +1,10 @@
 import { mockCaller } from "@open-apiary/testing";
-import { SERVICES, makeApiary } from "open-apiary";
+import { makeApiary } from "open-apiary";
 import { describe, expect, it } from "vitest";
 
-import { Clock } from "../.dist/contracts.mjs";
+import type { Clock } from "../.dist/types.mjs";
+
+import { ClockContract } from "../.dist/contracts.mjs";
 import bundle from "../.dist/index.mjs";
 import manifest from "../.dist/manifest.json";
 import services from "../.dist/services.mjs";
@@ -12,7 +14,8 @@ describe("the built preset", () => {
   it("lists its endpoint, its services, and its contracts in the manifest", () => {
     expect(manifest.endpoints.map((entry) => entry.id)).toEqual(["getTime"]);
     expect(manifest.services).toEqual(["clock"]);
-    expect(manifest.contracts).toBe(true);
+    expect(manifest.contracts).toEqual(["clock"]);
+    expect(manifest.types).toBe(true);
   });
 
   it("exports what an API needs to take it as a preset", () => {
@@ -20,16 +23,23 @@ describe("the built preset", () => {
       "./routes/*",
       "./contracts",
       "./services",
+      "./types",
       "./manifest.json",
     ]) {
       expect(pkg.exports).toHaveProperty([path]);
     }
   });
 
-  it("exports the list of its sets of services, and holds it in the bundle", () => {
+  it("exports the list of its service classes, and holds it in the bundle", () => {
     expect(bundle.services).toBe(services);
     expect(services).toHaveLength(1);
-    expect(services[0]?.[SERVICES][0]?.contract).toBe(Clock);
+    expect(services[0]?.contract).toBe(ClockContract);
+    expect(bundle.contracts).toEqual(["clock"]);
+  });
+
+  it("exports the interface of its contract as a type", () => {
+    const fixed: Clock = { now: () => new Date(0) };
+    expect(fixed.now().getTime()).toBe(0);
   });
 
   it("fills its own contract, so a server registers nothing", async () => {
@@ -40,5 +50,9 @@ describe("the built preset", () => {
     );
     expect(status).toBe(200);
     expect(Number.isNaN(Date.parse(body.time))).toBe(false);
+  });
+
+  it("passes the check: a class fills every contract", () => {
+    expect(() => makeApiary(bundle).check()).not.toThrow();
   });
 });

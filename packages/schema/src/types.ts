@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { Contract, Resolver, ServiceClass } from "@open-apiary/container";
-import type { DEFINITION, METHODS, SERVICES } from "./constant";
+import type { DEFINITION, METHODS } from "./constant";
 
 /** An HTTP method that `apiary` defines. */
 export type Method = (typeof METHODS)[number];
@@ -84,7 +84,7 @@ export interface Operation {
 /**
  * The context of one call of a handler. `caller` is who calls. `endpoint`
  * names the endpoint. `resolve` returns the service of a contract, from the
- * classes that the server registered, and throws when the contract has none.
+ * classes of the API and its presets, and throws when the contract has none.
  * A scoped service is built once for the call, and takes this context in its
  * constructor.
  *
@@ -200,35 +200,33 @@ export interface AnyEndpoint {
   readonly [DEFINITION]: AnyDefinition;
 }
 
-/** One binding of a set of services: a contract, and the class that fills it. */
-export interface Binding {
-  readonly contract: Contract<unknown>;
-  readonly service: ServiceClass<unknown, Context>;
-}
-
-/** A set of services of any shape. Every `Services` satisfies it. */
-export interface AnyServices {
-  readonly [SERVICES]: readonly Binding[];
-}
-
 /**
- * The services that an API ships: the class of each contract that it fills
- * by itself. `provide` returns a new set and leaves this one as it is. A
- * later binding of a contract takes the place of an earlier one. The
- * bindings are under {@link SERVICES}.
+ * A service of an API: a class that names the contract it fills. A file
+ * under `services/` exports one by default, and the build takes it from
+ * there. The static `contract` is the contract. The static `scoped` is the
+ * switch of its lifetime, as for any class of the container: absent or
+ * `false`, a singleton; `true`, one for each call.
  *
- * `makeApiary` provides each class to its container, so a handler of the
- * API, and of every API that takes this one as a preset, resolves the
- * service with no word from the server. A server that registers a class of
- * its own under the contract replaces it.
+ * ```ts
+ * export default class SystemClock implements Clock {
+ *   static readonly contract = ClockContract;
+ *
+ *   now(): Date {
+ *     return new Date();
+ *   }
+ * }
+ * ```
  */
-export interface Services extends AnyServices {
-  /** Binds a class to a contract. */
-  provide<T>(
-    contract: Contract<T>,
-    service: ServiceClass<NoInfer<T>, Context>,
-  ): Services;
-}
+export type ContractedService<T = unknown> = ServiceClass<T, Context> & {
+  readonly contract: Contract<T>;
+};
+
+/** A service of any shape. Every {@link ContractedService} satisfies it. */
+// oxlint-disable-next-line typescript/no-explicit-any -- the erased form takes any context
+export type AnyService = (abstract new (ctx: any) => unknown) & {
+  readonly contract: Contract<unknown>;
+  readonly scoped?: boolean;
+};
 
 /**
  * One endpoint as the manifest lists it. The members are data, with no
@@ -253,12 +251,20 @@ export interface Manifest {
 
   /**
    * The key of each contract that the services of the package fill, in key
-   * order. Present when the build wrote a services module: `services.mjs`.
+   * order: those of its presets and its own. Present when the build wrote a
+   * services module: `services.mjs`.
    */
   readonly services?: readonly string[];
 
-  /** Whether the build wrote a contracts module: `contracts.mjs`. */
-  readonly contracts?: boolean;
+  /**
+   * The key of each contract of the package, in key order: those of its
+   * presets and its own. Present when the build wrote a contracts module:
+   * `contracts.mjs`.
+   */
+  readonly contracts?: readonly string[];
+
+  /** Whether the build wrote a types module: `types.d.mts`. */
+  readonly types?: boolean;
 }
 
 /** A route module: its default export is the endpoint. */
@@ -285,12 +291,17 @@ export interface Bundle {
   readonly endpoints: { readonly [id: string]: BundleEntry };
 
   /**
-   * The sets of services of the package: those of its presets, in the order
-   * of the config, then its own. `makeApiary` provides each class to its
-   * container in that order, so a later set rebinds a contract of an
-   * earlier one.
+   * The services of the package: those of its presets, in the order of the
+   * config, then its own. `makeApiary` provides each class to its container
+   * in that order, so a later class takes the contract of an earlier one.
    */
-  readonly services?: readonly AnyServices[];
+  readonly services?: readonly AnyService[];
+
+  /**
+   * The key of each contract of the package: those of its presets and its
+   * own. The service of the API checks that a class fills each one.
+   */
+  readonly contracts?: readonly string[];
 }
 
 /** The value that validates as the output of an endpoint. */

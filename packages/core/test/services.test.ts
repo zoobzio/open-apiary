@@ -11,6 +11,7 @@ import { ApiaryError, apiary as define } from "@open-apiary/schema";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
+import { UnfilledContractsError } from "../src/error";
 import { makeApiary } from "../src/factory";
 import { invoke } from "../src/invoke";
 import { anonymous } from "./fixture";
@@ -219,21 +220,27 @@ describe("a service over a bundle with services", () => {
     }
   }
 
+  /** The classes as files under `services/` export them. */
+  class ShippedHigh extends HighCounter {
+    static readonly contract = Counter;
+  }
+  class ShippedCounter extends MemoryCounter {
+    static readonly contract = Counter;
+  }
+  class ShippedTrace extends CallTrace {
+    static readonly contract = Trace;
+  }
+
   const shipped = {
     ...bundle,
-    services: [
-      define.services().provide(Counter, HighCounter),
-      define
-        .services()
-        .provide(Counter, MemoryCounter)
-        .provide(Trace, CallTrace),
-    ],
+    services: [ShippedHigh, ShippedCounter, ShippedTrace],
+    contracts: ["counter", "trace"],
   } satisfies Bundle;
 
   it("resolves the classes that the bundle ships, with no register", async () => {
     const apiary = makeApiary(shipped);
     const { body } = await apiary.invoke("getTrace", {}, anonymous);
-    // The later set rebinds the counter of the earlier one.
+    // The later class takes the contract of the earlier one.
     expect(body.trace).toBe("getTrace #1 by anonymous");
   });
 
@@ -248,5 +255,44 @@ describe("a service over a bundle with services", () => {
     makeApiary(shipped, { container });
     expect(container.has(Counter)).toBe(true);
     expect(container.has(Trace)).toBe(true);
+  });
+
+  it("passes the check when a class fills every contract", () => {
+    expect(() => makeApiary(shipped).check()).not.toThrow();
+  });
+
+  it("fails the check, and each call, with every contract that no class fills", async () => {
+    const open = {
+      ...bundle,
+      services: [ShippedCounter],
+      contracts: ["counter", "mailer", "trace"],
+    } satisfies Bundle;
+    const apiary = makeApiary(open);
+    const error = (() => {
+      try {
+        apiary.check();
+      } catch (thrown) {
+        return thrown;
+      }
+      return undefined;
+    })();
+    expect(error).toBeInstanceOf(UnfilledContractsError);
+    expect((error as UnfilledContractsError).contracts).toEqual([
+      "mailer",
+      "trace",
+    ]);
+    await expect(apiary.invoke("getTrace", {}, anonymous)).rejects.toThrow(
+      UnfilledContractsError,
+    );
+    await expect(apiary.respond("getTrace", {}, anonymous)).rejects.toThrow(
+      UnfilledContractsError,
+    );
+  });
+
+  it("counts a registered class as one that fills a contract", () => {
+    const apiary = makeApiary({ ...bundle, contracts: ["counter", "trace"] })
+      .register(Counter, MemoryCounter)
+      .register(Trace, CallTrace);
+    expect(() => apiary.check()).not.toThrow();
   });
 });

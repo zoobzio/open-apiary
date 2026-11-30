@@ -35,7 +35,7 @@ export default apiary
 - `handle` sets the handler. It receives the context and the parsed input.
   The context has the `caller`, the `endpoint`, and `resolve`, which
   returns the service of a contract. `apiary.contract<T>(key)` makes a
-  contract, and the server registers a class under it. The handler gets
+  contract, and a class under `services/` fills it. The handler gets
   everything else by import. It returns a value that the output validator
   accepts. The types follow the validators.
 - `withScopes` sets the scopes a caller needs. The core checks them. The

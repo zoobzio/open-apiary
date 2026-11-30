@@ -4,7 +4,11 @@ import type { RouterOptions } from "../src/types";
 
 import { createApp, createRouter, defineEventHandler, toWebHandler } from "h3";
 import { mockApiary } from "@open-apiary/testing";
-import { UnknownEndpointError, makeApiary } from "open-apiary";
+import {
+  UnfilledContractsError,
+  UnknownEndpointError,
+  makeApiary,
+} from "open-apiary";
 import { describe, expect, it, vi } from "vitest";
 
 import apiary, {
@@ -424,5 +428,13 @@ describe("the options", () => {
     const none = mount({ openapi: false });
     expect((await none("/docs")).status).toBe(404);
     expect((await none("/openapi.json")).status).toBe(404);
+  });
+});
+
+describe("the contracts of the service", () => {
+  it("fails to mount a service with a contract that no class fills", () => {
+    const open = makeApiary({ ...bundle, contracts: ["mailer", "users"] });
+    expect(() => createApiaryRouter(open)).toThrow(UnfilledContractsError);
+    expect(() => createApiaryRouter(open)).toThrow(/"mailer", "users"/);
   });
 });

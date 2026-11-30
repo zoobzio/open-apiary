@@ -5,7 +5,14 @@ import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 
 import { operationId } from "@open-apiary/schema";
 
-import { OUT_DIR } from "./constant";
+import {
+  CONTRACTS,
+  ENDPOINTS,
+  OUT_DIR,
+  SERVICES,
+  SOURCE,
+  TYPES,
+} from "./constant";
 import { InvalidConfigError, InvalidSourceError } from "./error";
 import { shape } from "./preset";
 import { params } from "./route";
@@ -13,21 +20,40 @@ import { record } from "./util";
 
 /** The paths of a config, resolved against the project root. */
 export interface ResolvedPaths {
-  /** The absolute source directory, when the config names one. */
+  /** The absolute source directory, when the project has one. */
   source?: string;
+
+  /** The absolute endpoints directory, when the source has one. */
+  endpoints?: string;
+
+  /** The absolute services directory, when the source has one. */
+  services?: string;
+
+  /** The absolute contracts directory, when the source has one. */
+  contracts?: string;
+
+  /** The absolute types directory, when the source has one. */
+  types?: string;
 
   /** The output directory, normalized and relative to the project root. */
   outDir: string;
 
-  /** The absolute contracts file, when the config names one. */
-  contracts?: string;
-
-  /** The absolute services file, when the config names one. */
-  services?: string;
-
   /** The names of the presets, in the order of the config. */
   presets: string[];
 }
+
+/** Whether a path is a directory that exists. */
+const directory = (path: string): boolean =>
+  existsSync(path) && statSync(path).isDirectory();
+
+/**
+ * The members that a config had before the layout of the source was fixed,
+ * and where the build looks now.
+ */
+const REMOVED: { readonly [key: string]: string } = {
+  contracts: CONTRACTS,
+  services: SERVICES,
+};
 
 /** Whether a relative path stays inside its base: it is not empty and does not climb out. */
 const inside = (rel: string): boolean => {
@@ -41,11 +67,13 @@ const inside = (rel: string): boolean => {
 
 /**
  * Checks a config against the rules of the kit and resolves its paths. The
- * source is a directory that exists. A config with presets can have no
- * source. Each preset is the name of a package, once. The output directory stays inside the
- * project root and is not the root, because a build empties it. A `security`
- * names a scheme that `openapi.components.securitySchemes` declares. A
- * `contracts` is a file that exists, and so is a `services`.
+ * source defaults to `./src` and is a directory that exists. A config with
+ * presets can have no source directory, unless it names one. The layout
+ * under the source is fixed, so the config names no file of it. Each preset
+ * is the name of a package, once. The output directory stays inside the
+ * project root and is not the root, because a build empties it. A
+ * `security` names a scheme that `openapi.components.securitySchemes`
+ * declares.
  *
  * @param config - The config.
  * @param root - The absolute project root.
@@ -76,16 +104,28 @@ export const validateConfig = (
   }
 
   let source: string | undefined;
-  if (config.source === undefined) {
-    if (presets.length === 0) {
-      issues.push("the config needs a `source`, `presets`, or both");
-    }
-  } else if (typeof config.source !== "string" || config.source === "") {
+  if (config.source !== undefined && typeof config.source !== "string") {
+    issues.push("`source` must be the path of a directory");
+  } else if (config.source === "") {
     issues.push("`source` is empty");
   } else {
-    source = resolve(root, config.source);
-    if (!existsSync(source) || !statSync(source).isDirectory()) {
-      issues.push(`\`source\` is not a directory: ${source}`);
+    const path = resolve(root, config.source ?? SOURCE);
+    if (directory(path)) {
+      source = path;
+    } else if (config.source !== undefined) {
+      issues.push(`\`source\` is not a directory: ${path}`);
+    } else if (presets.length === 0) {
+      issues.push(
+        `the project has no source directory at ${path}, and the config lists no \`presets\``,
+      );
+    }
+  }
+
+  for (const [key, dir] of Object.entries(REMOVED)) {
+    if (key in config) {
+      issues.push(
+        `\`${key}\` is not a member of the config: the build takes every file under \`${dir}/\` of the source directory`,
+      );
     }
   }
 
@@ -112,38 +152,22 @@ export const validateConfig = (
     }
   }
 
-  let contracts: string | undefined;
-  if (config.contracts !== undefined) {
-    if (typeof config.contracts !== "string" || config.contracts === "") {
-      issues.push("`contracts` must be the path of a file");
-    } else {
-      contracts = resolve(root, config.contracts);
-      if (!existsSync(contracts) || !statSync(contracts).isFile()) {
-        issues.push(`\`contracts\` is not a file: ${contracts}`);
-      }
-    }
-  }
-
-  let services: string | undefined;
-  if (config.services !== undefined) {
-    if (typeof config.services !== "string" || config.services === "") {
-      issues.push("`services` must be the path of a file");
-    } else {
-      services = resolve(root, config.services);
-      if (!existsSync(services) || !statSync(services).isFile()) {
-        issues.push(`\`services\` is not a file: ${services}`);
-      }
-    }
-  }
-
   if (issues.length > 0) {
     throw new InvalidConfigError(issues);
   }
+  const layout: { [name: string]: string } = {};
+  for (const name of [ENDPOINTS, SERVICES, CONTRACTS, TYPES]) {
+    if (source !== undefined && directory(resolve(source, name))) {
+      layout[name] = resolve(source, name);
+    }
+  }
   return {
     ...(source !== undefined && { source }),
+    ...(layout[ENDPOINTS] !== undefined && { endpoints: layout[ENDPOINTS] }),
+    ...(layout[SERVICES] !== undefined && { services: layout[SERVICES] }),
+    ...(layout[CONTRACTS] !== undefined && { contracts: layout[CONTRACTS] }),
+    ...(layout[TYPES] !== undefined && { types: layout[TYPES] }),
     outDir: relOut,
-    ...(contracts !== undefined && { contracts }),
-    ...(services !== undefined && { services }),
     presets,
   };
 };
@@ -188,7 +212,8 @@ const FILE_SAFE = /^[A-Za-z0-9_-]+$/;
  *   count, because a file system may ignore it.
  * - An endpoint with scopes requires `security` in the config.
  *
- * @param found - What the scan found.
+ * @param found - What the scan found under `endpoints/`, with the endpoints of
+ * the presets.
  * @param config - The config.
  * @param root - The absolute project root. Issues name files relative to it.
  * @returns The endpoints with their ids, in id order.

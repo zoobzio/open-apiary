@@ -1,8 +1,7 @@
 import type { z } from "zod";
 import type {
   AnyEndpoint,
-  AnyServices,
-  Binding,
+  AnyService,
   BodyValidators,
   Definition,
   Endpoint,
@@ -10,14 +9,15 @@ import type {
   Method,
   PathCheck,
   Route,
-  Services,
   Spec,
   ValidatorsOf,
 } from "./types";
 
+import type { Contract } from "@open-apiary/container";
+
 import { contract } from "@open-apiary/container";
 
-import { DEFAULT_STATUS, DEFINITION, SERVICES } from "./constant";
+import { DEFAULT_STATUS, DEFINITION } from "./constant";
 
 /**
  * Makes an endpoint over a definition. Each method copies the definition with
@@ -84,22 +84,6 @@ const define =
       handler: undefined,
     });
 
-/** Makes a set of services over bindings. Each contract has one binding. */
-const makeServices = (bindings: readonly Binding[]): Services => ({
-  [SERVICES]: bindings,
-  provide: (contract, service) =>
-    makeServices([
-      ...bindings.filter((binding) => binding.contract.key !== contract.key),
-      { contract, service },
-    ]),
-});
-
-/**
- * Makes an empty set of services: the classes that an API ships for its own
- * contracts.
- */
-const services = (): Services => makeServices([]);
-
 /**
  * The definition functions, one for each method. Each takes the route, the
  * validators of the input, and the validator of the output. The route is an
@@ -114,23 +98,12 @@ const services = (): Services => makeServices([]);
  *   .withTags("users");
  * ```
  *
- * `contract` makes the contract of a service: the token that a server
- * registers a class under, and that a handler resolves with `ctx.resolve`.
+ * `contract` makes the contract of a service: the token that a service
+ * class names as the contract it fills, and that a handler resolves with
+ * `ctx.resolve`.
  *
  * ```ts
- * export interface Users {
- *   find(id: string): User | undefined;
- * }
- * export const Users = apiary.contract<Users>("users");
- * ```
- *
- * `services` makes the set of the classes that the API ships for its own
- * contracts. The file that the `services` of the config names exports one
- * by default. A server gets them with the bundle, and registers a class only
- * for a contract that the set leaves open, or to replace one.
- *
- * ```ts
- * export default apiary.services().provide(Clock, SystemClock);
+ * export const ClockContract = apiary.contract<Clock>("clock");
  * ```
  */
 export const apiary = {
@@ -140,7 +113,6 @@ export const apiary = {
   PATCH: define("PATCH"),
   DELETE: define("DELETE"),
   contract,
-  services,
 };
 
 /** Whether a value is an endpoint: an object with a definition under {@link DEFINITION}. */
@@ -148,12 +120,25 @@ export const isEndpoint = (value: unknown): value is AnyEndpoint => {
   return typeof value === "object" && value !== null && DEFINITION in value;
 };
 
-/** Whether a value is a set of services: an object with bindings under {@link SERVICES}. */
-export const isServices = (value: unknown): value is AnyServices => {
+/** Whether a value is a contract: an object with a key that is not empty. */
+export const isContract = (value: unknown): value is Contract<unknown> => {
   return (
     typeof value === "object" &&
     value !== null &&
-    SERVICES in value &&
-    Array.isArray(value[SERVICES])
+    "key" in value &&
+    typeof value.key === "string" &&
+    value.key !== ""
+  );
+};
+
+/**
+ * Whether a value is a service: a class whose static `contract` is a
+ * contract.
+ */
+export const isService = (value: unknown): value is AnyService => {
+  return (
+    typeof value === "function" &&
+    "contract" in value &&
+    isContract(value.contract)
   );
 };

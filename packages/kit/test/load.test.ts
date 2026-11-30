@@ -31,7 +31,7 @@ describe("loadConfig", () => {
     expect((error as MissingConfigError).path).toBe(path);
   });
 
-  it("throws when the default export has no source", async () => {
+  it("throws when the default export is not an object", async () => {
     const path = at("malformed.config.ts");
     const error = await loadConfig(path).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MalformedConfigError);

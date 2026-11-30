@@ -105,3 +105,21 @@ export class InvalidRouteModuleError extends Error {
     this.id = id;
   }
 }
+
+/**
+ * Thrown by the service when a contract of the bundle has no class: no
+ * service of the API or of its presets fills it. `contracts` holds the key
+ * of each one. An integration checks at startup, so the error names every
+ * such contract before the first request, and not one at the first resolve.
+ */
+export class UnfilledContractsError extends Error {
+  readonly contracts: readonly string[];
+
+  constructor(contracts: readonly string[]) {
+    super(
+      `no service fills the ${contracts.length === 1 ? "contract" : "contracts"} ${contracts.map((key) => `"${key}"`).join(", ")} — add a class under \`services/\` whose static \`contract\` is the contract`,
+    );
+    this.name = "UnfilledContractsError";
+    this.contracts = contracts;
+  }
+}

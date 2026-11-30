@@ -3,6 +3,26 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./.dist/index.d.mts",
+      "import": "./.dist/index.mjs"
+    },
+    "./routes/*": {
+      "types": "./.dist/routes/*.d.mts",
+      "import": "./.dist/routes/*.mjs"
+    },
+    "./contracts": {
+      "types": "./.dist/contracts.d.mts",
+      "import": "./.dist/contracts.mjs"
+    },
+    "./services": {
+      "types": "./.dist/services.d.mts",
+      "import": "./.dist/services.mjs"
+    },
+    "./manifest.json": "./.dist/manifest.json",
+    "./openapi.json": "./.dist/openapi.json"
+  },
   "dependencies": {
     "@fixture/preset": "1.0.0",
     "@open-apiary/schema": "0.0.0",

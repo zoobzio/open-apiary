@@ -29,7 +29,8 @@ const apiary = makeApiary(bundle, { document });
 | `invoke(id, raw, caller)`   | Loads the endpoint and runs `invoke` on it. The body is typed from the bundle.                |
 | `respond(id, raw, caller)`  | As `invoke`, but an `ApiaryError` becomes `{ status, body }` instead of a throw.              |
 | `document`                  | The OpenAPI document of the options, for the integration to serve.                            |
-| `register(contract, Class)` | Registers a service class under a contract, for the handlers to resolve. Returns the service. |
+| `check()`                   | Throws `UnfilledContractsError` when a contract of the bundle has no class.                   |
+| `register(contract, Class)` | Puts a class under a contract, in place of the one of the bundle. For a test.                 |
 | `dispose()`                 | Disposes the singletons that the calls built. A server calls it when it shuts down.           |
 
 The options are `authorize`, the authorization function of every call,
@@ -87,39 +88,47 @@ it is, and so does any other error.
 
 ## Services
 
-A handler imports the code that every server runs the same way. What
-differs by server, such as a database, is a service: the API names it with
-a contract, the server registers a class under the contract, and the handler
-resolves it.
+A handler imports the code that it runs the same way everywhere. What it
+gets by name is a service: a contract names it, a class fills the contract,
+and the handler resolves it.
 
 ```ts
-// The API.
-export interface Users {
-  find(id: string): User | undefined;
-}
-export const Users = apiary.contract<Users>("users");
+// src/contracts/users.ts
+export const UsersContract = apiary.contract<Users>("users");
 
+// src/services/users.ts
+export default class MemoryUsers implements Users {
+  static readonly contract = UsersContract;
+
+  find(id: string) { … }
+}
+
+// src/endpoints/users/get.ts
 export default apiary
   .GET("/users/{id}", { path: Id }, User)
-  .handle((ctx, input) => ctx.resolve(Users).find(input.path.id));
-
-// The server.
-const service = makeApiary(bundle).register(Users, MemoryUsers);
+  .handle((ctx, input) => ctx.resolve(UsersContract).find(input.path.id));
 ```
 
-`register` rejects a class that does not satisfy the interface of the
-contract, at compile time. `ctx.resolve` throws `UnregisteredServiceError`
-for a contract with no class. The error is not an `ApiaryError`, so it
-reaches the framework, which answers 500.
-
-An API can ship the class of a contract itself. The bundle then holds it,
-with the classes of the presets of the API, and `makeApiary` provides each
-one to the container. The server registers a class only for a contract that
-the bundle leaves open, or to replace one:
+The build writes the classes of the API and of its presets to the bundle,
+in the order of the layers, and `makeApiary` provides each one to the
+container. A later class takes the contract of an earlier one. A server
+registers nothing:
 
 ```ts
-// The API, in the file that the `services` of its config names.
-export default apiary.services().provide(Clock, SystemClock);
+const service = makeApiary(bundle);
+```
+
+The bundle also lists the key of each contract. `check()` throws
+`UnfilledContractsError`, with every key that no class fills. An
+integration calls it when it mounts the service, and each `invoke` and
+`respond` runs it until it passes, so an open contract is an error at
+startup and not at the first resolve of it.
+
+`register` puts a class under a contract in place of the one of the
+bundle. It is for a test, which sets a fake where the service was:
+
+```ts
+const service = makeApiary(bundle).register(UsersContract, FakeUsers);
 ```
 
 A class is a singleton unless it has `static readonly scoped = true`. A

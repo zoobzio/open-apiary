@@ -21,7 +21,7 @@ export class MalformedConfigError extends Error {
 
   constructor(path: string) {
     super(
-      `@open-apiary/kit: ${path} must default-export a config (defineConfig({ source }))`,
+      `@open-apiary/kit: ${path} must default-export a config (defineConfig({ … }))`,
     );
     this.name = "MalformedConfigError";
     this.path = path;
@@ -46,7 +46,9 @@ export class InvalidConfigError extends Error {
 }
 
 /**
- * Thrown when the source breaks a rule of the kit. Examples are an endpoint
+ * Thrown when the source breaks a rule of the kit. Examples are a file under
+ * `endpoints/` that exports no endpoint, a file under `services/` that
+ * exports no service class, two services for one contract, an endpoint
  * with no handler, two endpoints on one method and route, a `path` validator
  * that does not match the parameters of the route, two endpoints with one
  * operation id, an operation id that cannot name a file, and a validator
@@ -76,5 +78,26 @@ export class InvalidPresetError extends Error {
     super(`@open-apiary/kit: the preset "${preset}" ${reason}`, options);
     this.name = "InvalidPresetError";
     this.preset = preset;
+  }
+}
+
+/**
+ * Thrown when the `package.json` of the project does not export what the
+ * build writes, so a consumer of the package could not import it. `missing`
+ * holds each file that no entry of `exports` points at. `exports` holds the
+ * entries that the build expects.
+ */
+export class InvalidPackageError extends Error {
+  readonly missing: string[];
+  readonly exports: Record<string, unknown>;
+
+  constructor(missing: string[], exports: Record<string, unknown>) {
+    const lines = missing.map((file) => `  ${file}`).join("\n");
+    super(
+      `@open-apiary/kit: the \`exports\` of package.json point at no —\n${lines}\nThe build writes these files, and a consumer imports them. Set:\n"exports": ${JSON.stringify(exports, null, 2)}`,
+    );
+    this.name = "InvalidPackageError";
+    this.missing = missing;
+    this.exports = exports;
   }
 }

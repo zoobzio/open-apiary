@@ -7,13 +7,13 @@ import { mockCaller } from "@open-apiary/testing";
 import type { Context } from "open-apiary";
 import type {
   Audit as AuditService,
+  Clock as ClockService,
   Users as UsersService,
-} from "../.dist/contracts.mjs";
+} from "../.dist/types.mjs";
 
 import {
   ApiaryError,
   ForbiddenError,
-  SERVICES,
   UnregisteredServiceError,
   invoke as call,
   isEndpoint,
@@ -22,7 +22,12 @@ import {
 } from "open-apiary";
 
 import config from "../apiary.config";
-import { Audit, Clock, Users } from "../.dist/contracts.mjs";
+import {
+  AuditContract as Audit,
+  ClockContract as Clock,
+  TrailContract as Trail,
+  UsersContract as Users,
+} from "../.dist/contracts.mjs";
 import bundle, { endpoints } from "../.dist/index.mjs";
 import manifest from "../.dist/manifest.json";
 import document from "../.dist/openapi.json";
@@ -37,6 +42,7 @@ const DIST = fileURLToPath(new URL("../.dist/", import.meta.url));
 /** The operation ids of the package, in id order. */
 const IDS = [
   "deleteUsersById",
+  "getAudit",
   "getHealth",
   "getTime",
   "getUsers",
@@ -77,13 +83,15 @@ class FakeAudit implements AuditService {
 }
 
 /** The clock of the tests: one fixed time. */
-class FakeClock {
+class FakeClock implements ClockService {
   now = (): Date => new Date("2020-01-01T00:00:00.000Z");
 }
 
 /**
- * The container of the tests, with a class for each contract of the package.
- * The clock is a contract of the preset.
+ * The container of the tests, with a fake under each contract that a route
+ * of the tests resolves. A test registers a class by hand: an API fills its
+ * contracts with the classes under its `services/`. The clock is a contract
+ * of the preset.
  */
 const container = makeContainer<Context>()
   .register(Users, FakeUsers)
@@ -125,7 +133,7 @@ describe("the built package", () => {
     expect(
       Object.values(endpoints).map(({ load: _load, ...data }) => data),
     ).toEqual(manifest.endpoints);
-    expect(manifest.endpoints[4]).toEqual({
+    expect(manifest.endpoints[5]).toEqual({
       id: "getUsersById",
       method: "GET",
       route: "/users/{id}",
@@ -145,9 +153,9 @@ describe("the built package", () => {
   it("loads no endpoint with the bundle: each loader imports its route module", async () => {
     const source = await readFile(`${DIST}index.mjs`, "utf8");
     // The one import of the bundle is the services module.
-    expect(source.match(/^import .*$/gm)).toEqual([
-      'import services_default from "./services.mjs";',
-    ]);
+    const imports = source.match(/^import .*$/gm) ?? [];
+    expect(imports).toHaveLength(1);
+    expect(imports[0]).toContain("services");
     for (const id of IDS) {
       expect(source).toContain(`import("./routes/${id}.mjs")`);
     }
@@ -159,24 +167,46 @@ describe("the built package", () => {
     expect(module.default).toBe(await route("getHealth"));
   });
 
-  it("keeps a route that needs no shared code free of it", async () => {
-    const health = await readFile(`${DIST}routes/getHealth.mjs`, "utf8");
-    expect(health).not.toContain("users");
+  it("writes a contract once, in a chunk that the routes and the contracts module share", async () => {
     const get = await readFile(`${DIST}routes/getUsersById.mjs`, "utf8");
     const list = await readFile(`${DIST}routes/getUsers.mjs`, "utf8");
-    expect(health).not.toContain("_chunks");
-    // The user routes and the contracts module of the server import one
-    // chunk, so the output holds each contract once.
     const contracts = await readFile(`${DIST}contracts.mjs`, "utf8");
-    for (const source of [get, list, contracts]) {
-      expect(source).toMatch(/from "(\.\.|\.)\/_chunks\/contracts\.mjs"/);
-    }
+    const chunk = /from "\.\.\/(_chunks\/users[^"]*\.mjs)"/.exec(get)?.[1];
+    expect(chunk).toBeDefined();
+    expect(list).toContain(`from "../${chunk}"`);
+    expect(contracts).toContain(`from "./${chunk}"`);
   });
 
   it("exports the contracts of the services, by their keys", () => {
     expect(pkg.exports["./contracts"].import).toBe("./.dist/contracts.mjs");
     expect(Users.key).toBe("users");
     expect(Audit.key).toBe("audit");
+    expect(Trail.key).toBe("trail");
+    expect(manifest.contracts).toEqual(["audit", "clock", "trail", "users"]);
+    expect(bundle.contracts).toEqual(manifest.contracts);
+  });
+
+  it("ships a class for every contract, so a server registers none", async () => {
+    expect(manifest.services).toEqual(manifest.contracts);
+    const api = makeApiary(bundle);
+    expect(() => api.check()).not.toThrow();
+    const writer = mockCaller(["users:write"], { subject: "writer" });
+    const made = await api.invoke(
+      "postUsers",
+      { body: { name: "Ada", email: "ada@example.com" } },
+      writer,
+    );
+    // The audit of the call is scoped. It wrote its notes to the trail, a
+    // singleton, when the call ended.
+    const trail = await api.invoke("getAudit", {}, mockCaller(["audit:read"]));
+    expect(trail.body).toEqual([`writer: created ${made.body.id}`]);
+  });
+
+  it("exports the interfaces of the contracts as types", () => {
+    expectTypeOf<UsersService["find"]>().returns.toEqualTypeOf<
+      User | undefined
+    >();
+    expectTypeOf<ClockService["now"]>().returns.toEqualTypeOf<Date>();
   });
 });
 
@@ -192,24 +222,23 @@ describe("the preset", () => {
 
   it("adds its contract to the contracts of the package", async () => {
     const own = await import("@open-apiary/example-preset/contracts");
-    expect(Clock).toBe(own.Clock);
-    expect(manifest.contracts).toBe(true);
+    expect(Clock).toBe(own.ClockContract);
+    expect(manifest.contracts).toContain("clock");
   });
 
-  it("ships its services in the bundle and lists them in the manifest", () => {
-    expect(manifest.services).toEqual(["clock"]);
+  it("ships its service in the bundle, before those of the package", () => {
     expect(
-      bundle.services.flatMap((set) =>
-        set[SERVICES].map(({ contract, service }) => [
-          contract.key,
-          service.name,
-        ]),
-      ),
-    ).toEqual([["clock", "SystemClock"]]);
+      bundle.services.map((service) => [service.contract.key, service.name]),
+    ).toEqual([
+      ["clock", "SystemClock"],
+      ["audit", "RequestAudit"],
+      ["trail", "MemoryTrail"],
+      ["users", "MemoryUsers"],
+    ]);
   });
 
   it("fills its contract for its own endpoint and for one of the package", async () => {
-    // The server registers no clock. The bundle provides the one of the preset.
+    // No class of this package fills the clock. The bundle holds the one of the preset.
     const api = makeApiary(bundle);
     const time = await api.invoke("getTime", {}, mockCaller());
     expect(Number.isNaN(Date.parse(time.body.time))).toBe(false);
@@ -218,7 +247,7 @@ describe("the preset", () => {
     expect(Number.isNaN(Date.parse(health.body.time))).toBe(false);
   });
 
-  it("gives way to a class that the server registers", async () => {
+  it("gives way to a class that a test registers", async () => {
     const api = makeApiary(bundle).register(Clock, FakeClock);
     const time = await api.invoke("getTime", {}, mockCaller());
     const health = await api.invoke("getHealth", {}, mockCaller());
@@ -242,6 +271,7 @@ describe("the OpenAPI document", () => {
     });
     const scoped: Record<string, string[]> = {
       deleteUsersById: ["users:write"],
+      getAudit: ["audit:read"],
       getUsers: ["users:read"],
       getUsersById: ["users:read"],
       postUsers: ["users:write"],
@@ -255,6 +285,7 @@ describe("the OpenAPI document", () => {
 
   it("lists every operation once under its path", () => {
     expect(Object.keys(document.paths).sort()).toEqual([
+      "/audit",
       "/health",
       "/time",
       "/users",
@@ -339,7 +370,7 @@ describe("the routes", () => {
     expect(notes).toEqual([`writer: created ${userId}`]);
   });
 
-  it("fails a call on a server that registered no class", async () => {
+  it("fails a call of a route alone, with no container of services", async () => {
     await expect(call(await route("getUsers"), {}, reader)).rejects.toThrow(
       UnregisteredServiceError,
     );

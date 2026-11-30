@@ -1,0 +1,9 @@
+{
+  "name": "@open-apiary/kit-consumer-bare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fixture/preset": "1.0.0"
+  }
+}

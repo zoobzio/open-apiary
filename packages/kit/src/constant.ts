@@ -19,18 +19,36 @@ export const MANIFEST = "manifest.json";
 /** The directory of the route modules in the output directory. */
 export const ROUTES = "routes";
 
+/** The default source directory, relative to the project root. */
+export const SOURCE = "./src";
+
 /**
- * The name of the contracts module in the output directory, with no
- * extension. A build writes it when the config names a contracts file.
+ * The directory of the endpoints, under the source directory. The build
+ * imports every file under it, and each one exports an endpoint by default.
+ */
+export const ENDPOINTS = "endpoints";
+
+/**
+ * The directory of the services, under the source directory, and the name
+ * of the services module in the output directory, with no extension. The
+ * build imports every file under the directory, and each one exports a
+ * service class by default.
+ */
+export const SERVICES = "services";
+
+/**
+ * The directory of the contracts, under the source directory, and the name
+ * of the contracts module in the output directory, with no extension. The
+ * build exports every export of every file under the directory.
  */
 export const CONTRACTS = "contracts";
 
 /**
- * The name of the services module in the output directory, with no
- * extension. A build writes it when the config names a services file, or a
- * preset has one.
+ * The directory of the types, under the source directory, and the name of
+ * the types module in the output directory, with no extension. The build
+ * exports every type of every file under the directory, and runs none.
  */
-export const SERVICES = "services";
+export const TYPES = "types";
 
 /** The version of the OpenAPI specification that the kit writes. */
 export const OPENAPI_VERSION = "3.1.0";
