@@ -1,0 +1,27 @@
+# @open-apiary/core
+
+## 0.0.1
+
+### Patch Changes
+
+- [`1c5528c`](https://github.com/zoobzio/open-apiary/commit/1c5528c7a85ec0bf059496d49d5b8df0d75a9aa7) Thanks [@zoobzio](https://github.com/zoobzio)! - Services resolve through a container. `apiary.contract<T>(key)` makes the contract of a service, `makeApiary(bundle).register(contract, Class)` registers a class under it, and a handler gets the service with `ctx.resolve(contract)`, which throws `UnregisteredServiceError` when the contract has no class. A class is a singleton, built at the first resolve, or scoped with `static readonly scoped = true`, built once for each call from the context of the call. A service with a `dispose` method is disposed after the handler when it is scoped, and at `apiary.dispose()` when it is a singleton. The new `@open-apiary/container` package holds the container, and `open-apiary` re-exports it.
+
+  `apiary build` takes a `contracts` file in the config and writes it as `contracts.mjs`, for a server to import the contracts from the package. The Nuxt module takes a `services` file whose default export registers the classes on the service.
+
+  `Context` has a `resolve` member, so code that makes a context by hand adds one.
+
+- [`50bd3e4`](https://github.com/zoobzio/open-apiary/commit/50bd3e4265f56a644e581d2209bb9f0e2ec257a5) Thanks [@zoobzio](https://github.com/zoobzio)! - The core is a service. `makeApiary(bundle, options)` makes an `Apiary` over the bundle that `apiary build` wrote: it lists the endpoints, loads each one at its first call, and runs the calls with `invoke` and `respond`. `authorize` and `document` are options of the service. `@open-apiary/testing` adds `mockApiary`.
+
+  Breaking: the h3 integration wraps the service. `createApiaryRouter(apiary, options)` and `defineApiaryRoute(apiary, id, options)` take a service in place of a bundle or an endpoint, and no longer take `authorize` or `document`. `RouteSource` is gone. The Nuxt module makes one service in the `#open-apiary/engine` virtual module, and each route handler is made over it.
+
+- [`6010118`](https://github.com/zoobzio/open-apiary/commit/601011820891d09179a0a6d2d670894680ce7866) Thanks [@zoobzio](https://github.com/zoobzio)! - The first pass of open-apiary: the `apiary` endpoint builder, the stateless `invoke` runtime that checks the scopes and validates the input and the output of one endpoint, the `apiary build` kit that scans a source directory and writes one module for each route, a manifest, a lazy bundle, and the OpenAPI document, the testing mocks, the h3 integration that serves one endpoint with `defineApiaryRoute` or a bundle with `createApiaryRouter`, and the Nuxt module that reads the manifest and mounts one lazy server route for each endpoint with `/openapi.json` and `/docs`.
+
+- [`c7033b6`](https://github.com/zoobzio/open-apiary/commit/c7033b62771e838b8ae4207bf1250151d1783abf) Thanks [@zoobzio](https://github.com/zoobzio)! - An API takes other APIs in as presets. The `presets` of the kit config lists packages that `apiary build` wrote, and the build adds the endpoints of each one to the routes, the manifest, the bundle, and the OpenAPI document. A route module of a preset endpoint exports the route module of the preset again, so the output holds no copy. An endpoint of the source replaces an endpoint of a preset with the same operation id, or the same method and route. A config with presets can leave out `source`.
+
+  An API ships the classes of its own services. `apiary.services().provide(contract, Class)` makes a set of services, and the `services` of the kit config names the file that exports one by default. The build writes `services.mjs`, the list of the sets of the presets and then its own, and the bundle holds the same list. `makeApiary` provides each class to its container, so a handler resolves a service of a preset as the handlers of the preset do. `container.provide` sets such a default: a later `provide` replaces it, and `register` replaces both. `contracts.mjs` also exports the contracts of the presets, and the manifest lists `services` and `contracts`.
+
+  `register` and `provide` throw `DuplicateServiceError` for a contract whose singleton a resolve built already. The Nuxt module hands the services module of the package to the service.
+
+- Updated dependencies [[`1c5528c`](https://github.com/zoobzio/open-apiary/commit/1c5528c7a85ec0bf059496d49d5b8df0d75a9aa7), [`6010118`](https://github.com/zoobzio/open-apiary/commit/601011820891d09179a0a6d2d670894680ce7866), [`c7033b6`](https://github.com/zoobzio/open-apiary/commit/c7033b62771e838b8ae4207bf1250151d1783abf)]:
+  - @open-apiary/container@0.0.1
+  - @open-apiary/schema@0.0.1

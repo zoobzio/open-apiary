@@ -1,0 +1,8 @@
+# @open-apiary/example-preset
+
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`1c5528c`](https://github.com/zoobzio/open-apiary/commit/1c5528c7a85ec0bf059496d49d5b8df0d75a9aa7), [`50bd3e4`](https://github.com/zoobzio/open-apiary/commit/50bd3e4265f56a644e581d2209bb9f0e2ec257a5), [`6010118`](https://github.com/zoobzio/open-apiary/commit/601011820891d09179a0a6d2d670894680ce7866), [`c7033b6`](https://github.com/zoobzio/open-apiary/commit/c7033b62771e838b8ae4207bf1250151d1783abf)]:
+  - open-apiary@0.0.1
