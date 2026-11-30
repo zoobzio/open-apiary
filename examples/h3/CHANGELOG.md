@@ -1,5 +1,14 @@
 # @open-apiary/example-h3
 
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies [[`75a19b9`](https://github.com/zoobzio/open-apiary/commit/75a19b9e4cec65e12b7bdf98090dd5ae769c4358)]:
+  - open-apiary@0.0.4
+  - @open-apiary/h3@0.0.4
+  - @open-apiary/example-api@0.1.4
+
 ## 0.1.3
 
 ### Patch Changes
