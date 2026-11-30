@@ -21,22 +21,32 @@ export interface RawInput {
   body?: unknown;
 }
 
-/** The answer of a call: the success status and the validated body. */
+/**
+ * The answer of a call: the status and the body. `headers` is set on the
+ * answer of an error: its `content-type` is `application/problem+json`.
+ */
 export interface Result<T> {
   status: number;
   body: T;
+  headers?: { readonly [name: string]: string };
 }
 
-/** One issue of an input or an output that fails its validator. */
-export interface Issue {
-  /** The part of the input, or `output`. */
-  readonly part: "path" | "query" | "headers" | "body" | "output";
-
-  /** The path of the value inside the part. */
-  readonly path: readonly PropertyKey[];
+/** One issue of an output that fails its validator. */
+export interface OutputIssue {
+  /** The JSON Pointer of the value inside the output, as a URI fragment. */
+  readonly pointer: string;
 
   /** What is wrong with the value. */
-  readonly message: string;
+  readonly detail: string;
+}
+
+/** What `onError` learns of the call that failed. */
+export interface Failure {
+  /** The operation id of the endpoint. */
+  readonly id: string;
+
+  /** Who called, or `undefined` for a request with no caller. */
+  readonly caller: Caller | undefined;
 }
 
 /** The options of {@link invoke}. */
@@ -69,6 +79,22 @@ export interface ApiaryOptions extends Options {
    * serves it.
    */
   document?: Record<string, unknown>;
+
+  /**
+   * Takes each error that `respond` answers with a 500 for: an error that
+   * is no `ApiaryError`, an `UndeclaredError` around one that the endpoint
+   * does not declare, or an `InvalidExtensionsError`. It is where a server
+   * logs and traces. The default writes the error with `console.error`. An
+   * error of the function itself is dropped.
+   */
+  onError?: (error: unknown, failure: Failure) => void | Promise<void>;
+
+  /**
+   * The challenge of a 401: the value of its `WWW-Authenticate` header,
+   * such as `Bearer`. RFC 9110 requires the header on a 401, and only the
+   * server knows its scheme. Without one, `respond` sends no such header.
+   */
+  challenge?: string;
 }
 
 /** The operation ids of a bundle, as a union. */
@@ -134,19 +160,24 @@ export interface Apiary<B extends Bundle = Bundle> {
   invoke: <K extends IdOf<B>>(
     id: K,
     raw: RawInput,
-    caller: Caller,
+    caller: Caller | undefined,
   ) => Promise<Result<OutputOfEndpoint<EndpointOf<B, K>>>>;
 
   /**
    * Calls one endpoint and answers as HTTP does. A success is the status and
-   * the body of the endpoint. An `ApiaryError` is its status and its body,
-   * or `{ error: message }` when it has no body. Any other error reaches the
-   * caller.
+   * the body of the endpoint. An error that the endpoint may answer with is
+   * its status and its problem details object, as RFC 9457 defines it: an
+   * error of `withErrors`, an invalid input, a request with no caller for an
+   * endpoint that requires one, or a caller without the scopes.
+   * Any other error is a 500 with a problem that says nothing of the cause,
+   * and goes to `onError`.
+   *
+   * @throws UnknownEndpointError when the bundle has no endpoint with the id.
    */
   respond: (
     id: IdOf<B>,
     raw: RawInput,
-    caller: Caller,
+    caller: Caller | undefined,
   ) => Promise<Result<unknown>>;
 
   /**

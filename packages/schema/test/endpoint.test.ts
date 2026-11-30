@@ -1,10 +1,11 @@
-import type { ContractedService, Endpoint } from "../src/types";
+import type { Caller, ContractedService, Endpoint } from "../src/types";
 
 import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 
 import { DEFAULT_STATUS, DEFINITION } from "../src/constant";
 import { apiary, isContract, isEndpoint, isService } from "../src/endpoint";
+import { requiresCaller } from "../src/error";
 import { Id, NotFound, User } from "./fixture";
 
 describe("definition functions", () => {
@@ -31,7 +32,7 @@ describe("definition functions", () => {
 
   it("starts with empty metadata and no handler", () => {
     const definition = apiary.GET("/users", {}, User)[DEFINITION];
-    expect(definition.errors).toEqual({});
+    expect(definition.errors).toEqual([]);
     expect(definition.scopes).toEqual([]);
     expect(definition.tags).toEqual([]);
     expect(definition.spec).toEqual({});
@@ -53,7 +54,7 @@ describe("immutability", () => {
       base.withScopes("a"),
       base.withTags("t"),
       base.withStatus(204),
-      base.withErrors({ 404: NotFound }),
+      base.withErrors(NotFound),
       base.withSpec({ summary: "s" }),
       base.handle(() => ({ id: "1", name: "n" })),
     ];
@@ -65,7 +66,7 @@ describe("immutability", () => {
     expect(before.scopes).toEqual([]);
     expect(before.tags).toEqual([]);
     expect(before.status).toBe(200);
-    expect(before.errors).toEqual({});
+    expect(before.errors).toEqual([]);
     expect(before.spec).toEqual({});
     expect(before.handler).toBeUndefined();
   });
@@ -116,25 +117,83 @@ describe("withStatus", () => {
 });
 
 describe("withErrors", () => {
-  it("merges the errors across calls", () => {
-    const Conflict = z.object({ code: z.literal("conflict") });
+  it("lists the errors across calls, in the order of the calls", () => {
+    class Conflict extends apiary.error("conflict", 409) {}
+    class Gone extends apiary.error("gone", 410) {}
     const endpoint = apiary
       .GET("/users", {}, User)
-      .withErrors({ 404: NotFound })
-      .withErrors({ 409: Conflict });
-    expect(endpoint[DEFINITION].errors).toEqual({
-      404: NotFound,
-      409: Conflict,
-    });
+      .withErrors(NotFound)
+      .withErrors(Conflict, Gone);
+    expect(endpoint[DEFINITION].errors).toEqual([NotFound, Conflict, Gone]);
   });
 
-  it("lets a later call replace a status", () => {
-    const Other = z.object({ reason: z.string() });
+  it("lets a later class take the place of one with its code", () => {
+    class Other extends apiary.error("not_found", 404, { title: "Nothing" }) {}
+    class Conflict extends apiary.error("conflict", 409) {}
     const endpoint = apiary
       .GET("/users", {}, User)
-      .withErrors({ 404: NotFound })
-      .withErrors({ 404: Other });
-    expect(endpoint[DEFINITION].errors[404]).toBe(Other);
+      .withErrors(NotFound, Conflict)
+      .withErrors(Other);
+    expect(endpoint[DEFINITION].errors).toEqual([Conflict, Other]);
+  });
+
+  it("keeps one class of a code that one call names twice", () => {
+    class Other extends apiary.error("not_found", 404, { title: "Nothing" }) {}
+    const endpoint = apiary.GET("/users", {}, User).withErrors(NotFound, Other);
+    expect(endpoint[DEFINITION].errors).toEqual([Other]);
+  });
+
+  it("has no error by default", () => {
+    expect(apiary.GET("/users", {}, User)[DEFINITION].errors).toEqual([]);
+  });
+});
+
+describe("withAuth", () => {
+  it("requires no caller by default", () => {
+    const endpoint = apiary.GET("/users", {}, User);
+    expect(endpoint[DEFINITION].auth).toBe(false);
+    expect(requiresCaller(endpoint[DEFINITION])).toBe(false);
+  });
+
+  it("makes the endpoint require a caller, with no scope", () => {
+    const endpoint = apiary.GET("/me", {}, User).withAuth();
+    expect(endpoint[DEFINITION].auth).toBe(true);
+    expect(endpoint[DEFINITION].scopes).toEqual([]);
+    expect(requiresCaller(endpoint[DEFINITION])).toBe(true);
+  });
+
+  it("is implied by the scopes", () => {
+    const endpoint = apiary.GET("/users", {}, User).withScopes("users:read");
+    expect(endpoint[DEFINITION].auth).toBe(false);
+    expect(requiresCaller(endpoint[DEFINITION])).toBe(true);
+  });
+
+  it("gives a handler that comes after it a caller that is always there", () => {
+    apiary
+      .GET("/me", {}, User)
+      .withAuth()
+      .handle((ctx) => {
+        expectTypeOf(ctx.caller).toEqualTypeOf<Caller>();
+        return { id: "1", name: String(ctx.caller.subject) };
+      });
+    apiary
+      .GET("/users", {}, User)
+      .withScopes("users:read")
+      .withTags("users")
+      .handle((ctx) => {
+        expectTypeOf(ctx.caller).toEqualTypeOf<Caller>();
+        return { id: "1", name: "n" };
+      });
+  });
+
+  it("leaves the caller of a handler that comes before it possibly absent", () => {
+    apiary
+      .GET("/me", {}, User)
+      .handle((ctx) => {
+        expectTypeOf(ctx.caller).toEqualTypeOf<Caller | undefined>();
+        return { id: "1", name: "n" };
+      })
+      .withAuth();
   });
 });
 
@@ -175,7 +234,7 @@ describe("handle", () => {
       .withScopes("users:read")
       .withTags("users")
       .withStatus(200)
-      .withErrors({ 404: NotFound })
+      .withErrors(NotFound)
       .withSpec({ summary: "s" });
     expect(endpoint[DEFINITION].handler).toBe(handler);
     expect(endpoint[DEFINITION].scopes).toEqual(["users:read"]);
@@ -307,7 +366,7 @@ describe("types", () => {
           string | undefined
         >();
         expectTypeOf(input).not.toHaveProperty("body");
-        expectTypeOf(ctx.caller.scopes).toEqualTypeOf<readonly string[]>();
+        expectTypeOf(ctx.caller).toEqualTypeOf<Caller | undefined>();
         expectTypeOf(ctx.endpoint.id).toEqualTypeOf<string>();
         return { id: input.path.id, name: "n" };
       });

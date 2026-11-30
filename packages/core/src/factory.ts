@@ -7,17 +7,38 @@ import type {
   ContractedService,
   ManifestEntry,
 } from "@open-apiary/schema";
-import type { Apiary, ApiaryOptions, RawInput, Result } from "./types";
+import type { Apiary, ApiaryOptions, Failure, RawInput, Result } from "./types";
 
 import { makeContainer } from "@open-apiary/container";
-import { ApiaryError, isEndpoint } from "@open-apiary/schema";
+import {
+  DEFINITION,
+  errorsOf,
+  InternalError,
+  isApiaryError,
+  isEndpoint,
+  PROBLEM_TYPE,
+  problemOf,
+} from "@open-apiary/schema";
 
 import {
+  InvalidExtensionsError,
   InvalidRouteModuleError,
+  UndeclaredError,
   UnfilledContractsError,
   UnknownEndpointError,
 } from "./error";
 import { invoke } from "./invoke";
+
+/** The headers of an error response. */
+const PROBLEM_HEADERS = { "content-type": PROBLEM_TYPE } as const;
+
+/** The problem of a 500: the answer for an error that no endpoint declares. */
+const INTERNAL = problemOf(new InternalError());
+
+/** The `onError` of a service with none: it writes the error. */
+const defaultOnError = (error: unknown): void => {
+  console.error(error);
+};
 
 /** The data of a bundle entry: the entry less its loader. */
 const dataOf = (entry: BundleEntry): ManifestEntry => {
@@ -124,29 +145,88 @@ export const makeApiary = <B extends Bundle>(
   const call = async (
     id: string,
     raw: RawInput,
-    caller: Caller,
+    caller: Caller | undefined,
   ): Promise<Result<unknown>> => {
     check();
     return invoke(await load(id), raw, caller, run);
   };
 
+  /** Hands an error to `onError`, and drops what the function throws. */
+  const report = async (error: unknown, failure: Failure): Promise<void> => {
+    try {
+      await (options.onError ?? defaultOnError)(error, failure);
+    } catch {
+      // The answer of the call is the 500. An error of the report cannot
+      // take its place.
+    }
+  };
+
+  /**
+   * Makes the problem of an error that the endpoint may answer with, from
+   * the class that the endpoint declares. Returns the error to report when
+   * the endpoint may not: the error as it is, or one that says why.
+   */
+  const problem = (
+    id: string,
+    loaded: AnyEndpoint | undefined,
+    error: unknown,
+  ): { answer: Result<unknown> } | { fault: unknown } => {
+    if (loaded === undefined || !isApiaryError(error)) {
+      return { fault: error };
+    }
+    const declared = errorsOf(loaded[DEFINITION]).find(
+      ({ code }) => code === error.code,
+    );
+    if (declared === undefined) {
+      return { fault: new UndeclaredError(id, error) };
+    }
+    const extensions = declared.extensions?.safeParse(error.extensions);
+    if (extensions !== undefined && !extensions.success) {
+      return {
+        fault: new InvalidExtensionsError(id, error, extensions.error.message),
+      };
+    }
+    // The class of the endpoint sets the status, the title, and the type,
+    // so the answer is what the document says.
+    const { code, status, title, type } = declared;
+    const challenge = status === 401 ? options.challenge : undefined;
+    return {
+      answer: {
+        status,
+        body: problemOf(
+          { code, status, title, type, detail: error.detail },
+          extensions?.data ?? {},
+        ),
+        headers:
+          challenge === undefined
+            ? PROBLEM_HEADERS
+            : { ...PROBLEM_HEADERS, "www-authenticate": challenge },
+      },
+    };
+  };
+
   const respond = async (
     id: string,
     raw: RawInput,
-    caller: Caller,
+    caller: Caller | undefined,
   ): Promise<Result<unknown>> => {
-    check();
-    const loaded = await load(id);
+    entryOf(id);
+    let loaded: AnyEndpoint | undefined;
     try {
+      check();
+      loaded = await load(id);
       return await invoke(loaded, raw, caller, run);
     } catch (error) {
-      if (error instanceof ApiaryError) {
-        return {
-          status: error.status,
-          body: error.body ?? { error: error.message },
-        };
+      const outcome = problem(id, loaded, error);
+      if ("answer" in outcome) {
+        return outcome.answer;
       }
-      throw error;
+      await report(outcome.fault, { id, caller });
+      return {
+        status: INTERNAL.status,
+        body: INTERNAL,
+        headers: PROBLEM_HEADERS,
+      };
     }
   };
 

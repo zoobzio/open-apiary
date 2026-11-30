@@ -3,7 +3,7 @@ import type { Found, FoundEndpoint, Identified, KitConfig } from "./types";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 
-import { operationId } from "@open-apiary/schema";
+import { operationId, requiresCaller } from "@open-apiary/schema";
 
 import {
   CONTRACTS,
@@ -210,7 +210,8 @@ const FILE_SAFE = /^[A-Za-z0-9_-]+$/;
  *   the route module of the endpoint.
  * - No two endpoints share an operation id. The case of the letters does not
  *   count, because a file system may ignore it.
- * - An endpoint with scopes requires `security` in the config.
+ * - An endpoint that requires a caller, with `withAuth` or with scopes,
+ *   requires `security` in the config.
  *
  * @param found - What the scan found under `endpoints/`, with the endpoints of
  * the presets.
@@ -272,9 +273,11 @@ export const validateSource = (
       ids.set(id.toLowerCase(), where);
     }
 
-    if (definition.scopes.length > 0 && config.security === undefined) {
+    if (requiresCaller(definition) && config.security === undefined) {
       issues.push(
-        `${where}: the endpoint has scopes, but the config sets no \`security\` scheme`,
+        definition.scopes.length > 0
+          ? `${where}: the endpoint has scopes, but the config sets no \`security\` scheme`
+          : `${where}: the endpoint requires a caller, but the config sets no \`security\` scheme`,
       );
     }
 

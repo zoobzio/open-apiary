@@ -37,8 +37,9 @@ it registers:
   `defineApiaryRoute` of `@open-apiary/h3` over the service. Nitro writes
   one chunk for each endpoint, and the service loads it at the first
   request to its route. The handler reads the path parameters, the query,
-  the headers, and the body, and the service runs the call. An
-  `ApiaryError` becomes a response with its status and body.
+  the headers, and the body, and the service runs the call. An error that
+  the endpoint declares becomes a response with its status and its problem
+  details object, as `application/problem+json`. Any other error is a 500.
 - `GET <base>/openapi.json`, the document of the package.
 - `GET <base>/docs`, a Scalar page over it.
 - `<base>/**`, which answers 404 for a request that no endpoint takes. The
@@ -64,11 +65,14 @@ middleware sets it from the request:
 // server/middleware/auth.ts
 export default defineEventHandler((event) => {
   const token = getHeader(event, "authorization");
+  if (token === undefined) {
+    return;
+  }
   event.context.apiary = {
     caller: { scopes: scopesOf(token), subject: subjectOf(token) },
   };
 });
 ```
 
-Without a middleware, the caller has no scopes, and an endpoint with scopes
-answers 403.
+A request that no middleware describes has no caller, and an endpoint that
+requires one answers 401. A caller without the scopes of an endpoint gets a 403.

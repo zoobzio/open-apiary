@@ -215,8 +215,7 @@ any layer.
 Under the service is `invoke`. It takes one endpoint and holds no state. It
 checks
 the scopes of the caller, parses each part of the input, runs the handler,
-and parses the output. Each failure is an `ApiaryError` with a status. The
-body is typed from the output validator:
+and parses the output. The body is typed from the output validator:
 
 ```ts
 import getUser from "@acme/api/routes/getUsersById";
@@ -228,6 +227,94 @@ const { status, body } = await invoke(
   { scopes: ["users:read"] },
 );
 ```
+
+## The caller
+
+A caller is who a request is from: the server builds one from the request,
+and a request with none has no caller. An endpoint requires one with
+`withAuth`, or with `withScopes`, which asks for scopes too:
+
+```ts
+export default apiary
+  .GET("/me", {}, Profile)
+  .withAuth()
+  .handle((ctx) => ctx.resolve(UsersContract).profile(ctx.caller.userId));
+```
+
+The core answers such an endpoint with a 401 for a request with no caller,
+before the handler runs, and with a 403 for a caller without the scopes.
+The document lists the scheme of the config under the `security` of the
+operation, and the 401 under its `responses`. A handler that `handle` takes
+after `withAuth` or `withScopes` has a `ctx.caller` that is always there.
+In any other handler it may be `undefined`.
+
+An API declares once what a caller has beside the scopes, and every handler
+and service reads it typed. A file under `src/types/` is the place, so the
+built package carries the declaration to the server:
+
+```ts
+// src/types/caller.ts
+declare module "open-apiary" {
+  interface Caller {
+    readonly userId: string;
+  }
+}
+
+export {};
+```
+
+## Errors
+
+An endpoint answers with the errors that it declares, and with no other. An
+error is a class with a code and a status. `open-apiary` has one for each
+common status, and `apiary.error` makes one of your own:
+
+```ts
+import { apiary, BadGatewayError } from "open-apiary";
+import { z } from "zod";
+
+export class UserNotFound extends apiary.error("user_not_found", 404, {
+  extensions: z.object({ id: z.uuid() }),
+}) {}
+
+export default apiary
+  .GET("/users/{id}", { path: z.object({ id: z.uuid() }) }, User)
+  .handle(async (ctx, input) => {
+    const user = await ctx.resolve(UsersContract).find(input.path.id);
+    if (user === undefined) {
+      throw new UserNotFound({ id: input.path.id }, "no user has this id");
+    }
+    return user;
+  })
+  .withErrors(UserNotFound, BadGatewayError);
+```
+
+A handler, or a service under it, throws the error. The response is a
+problem details object, as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+defines it, with the media type `application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "no user has this id",
+  "code": "user_not_found",
+  "id": "7f0c…"
+}
+```
+
+An error that the endpoint does not declare is a 500 that says nothing of
+the cause, whether it is an error of another endpoint or any other throw.
+The service hands it to the `onError` of `makeApiary`, which is where a
+server logs it. With no `withErrors`, an endpoint with a validator may
+answer with the 400 of `InvalidInputError`, one that requires a caller with
+the 401 of `UnauthorizedError`, and one with scopes with the 403 of
+`ForbiddenError`.
+
+The OpenAPI document lists each of these under the `responses` of the
+operation, and the 500 of every operation, with one schema for each error
+under `components.schemas`.
 
 ## Workspace
 

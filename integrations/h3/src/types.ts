@@ -5,11 +5,11 @@ import type { Caller } from "open-apiary";
  * The options of {@link defineApiaryRoute}.
  *
  * - `caller` builds the caller of a request, for example from a bearer
- *   token. The default reads `event.context.apiary.caller`, which a
- *   middleware sets, and falls back to a caller with no scopes.
+ *   token, or returns `undefined` for a request with none. The default
+ *   reads `event.context.apiary.caller`, which a middleware sets.
  */
 export interface RouteOptions {
-  caller?: (event: H3Event) => Caller | Promise<Caller>;
+  caller?: (event: H3Event) => Caller | undefined | Promise<Caller | undefined>;
 }
 
 /**

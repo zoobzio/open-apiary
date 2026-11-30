@@ -12,9 +12,3 @@ export type User = z.output<typeof User>;
 
 /** What a request sends to make a user. */
 export const NewUser = User.pick({ name: true, email: true });
-
-/** The body of an error response. */
-export const Problem = z.object({
-  error: z.string(),
-  message: z.string(),
-});

@@ -10,9 +10,3 @@ export const User = z.object({
 });
 
 export type User = z.output<typeof User>;
-
-/** The body of an error response. */
-export const Problem = z.object({
-  error: z.string(),
-  message: z.string(),
-});

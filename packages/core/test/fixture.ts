@@ -1,25 +1,29 @@
 import type { Caller } from "@open-apiary/schema";
 
-import { ApiaryError, apiary } from "@open-apiary/schema";
+import { apiary } from "@open-apiary/schema";
 import { z } from "zod";
 
 /* The validators of the endpoints. */
 export const User = z.object({ id: z.string(), name: z.string() });
 export const Id = z.object({ id: z.string() });
-export const NotFound = z.object({ code: z.literal("not_found") });
+
+/* The error of `getUser`, with one extension. */
+export class UserNotFound extends apiary.error("user_not_found", 404, {
+  extensions: z.object({ id: z.string() }),
+}) {}
 
 /* An endpoint with a path parameter, a scope, a tag, and an error. */
 export const getUser = apiary
   .GET("/users/{id}", { path: Id }, User)
   .handle((_ctx, input) => {
     if (input.path.id === "missing") {
-      throw new ApiaryError(404, "no such user", { code: "not_found" });
+      throw new UserNotFound({ id: input.path.id }, "no such user");
     }
     return { id: input.path.id, name: `user-${input.path.id}` };
   })
   .withScopes("users:read")
   .withTags("users")
-  .withErrors({ 404: NotFound });
+  .withErrors(UserNotFound);
 
 /* An endpoint with no scopes, which reports its context. */
 export const whoami = apiary
@@ -33,7 +37,7 @@ export const whoami = apiary
     }),
   )
   .handle((ctx) => ({
-    scopes: [...ctx.caller.scopes],
+    scopes: [...(ctx.caller?.scopes ?? [])],
     id: ctx.endpoint.id,
     route: ctx.endpoint.route,
   }));
@@ -59,5 +63,5 @@ export const createUser = apiary
 /* A caller with the scope of `getUser`. */
 export const caller: Caller = { scopes: ["users:read"] };
 
-/* A caller with no scopes. */
+/* A caller with no scopes. It is a caller: a request with none is `undefined`. */
 export const anonymous: Caller = { scopes: [] };

@@ -27,27 +27,57 @@ const apiary = makeApiary(bundle, { document });
 | `endpoint(id)`              | The data of one endpoint.                                                                     |
 | `load(id)`                  | Loads one endpoint. The first call imports its route module. A failed load runs again.        |
 | `invoke(id, raw, caller)`   | Loads the endpoint and runs `invoke` on it. The body is typed from the bundle.                |
-| `respond(id, raw, caller)`  | As `invoke`, but an `ApiaryError` becomes `{ status, body }` instead of a throw.              |
+| `respond(id, raw, caller)`  | As `invoke`, but every error becomes a status and a problem details object. See below.        |
 | `document`                  | The OpenAPI document of the options, for the integration to serve.                            |
 | `check()`                   | Throws `UnfilledContractsError` when a contract of the bundle has no class.                   |
 | `register(contract, Class)` | Puts a class under a contract, in place of the one of the bundle. For a test.                 |
 | `dispose()`                 | Disposes the singletons that the calls built. A server calls it when it shuts down.           |
 
 The options are `authorize`, the authorization function of every call,
-`document`, and `container`, which replaces the container that the service
-makes. An id that the bundle lacks is an `UnknownEndpointError`. A
+`document`, `container`, which replaces the container that the service
+makes, `onError`, which takes each error that `respond` answers with a
+500 for, and `challenge`, the `WWW-Authenticate` of a 401, such as
+`Bearer`. An id that the bundle lacks is an `UnknownEndpointError`. A
 route module whose default export is not an endpoint is an
 `InvalidRouteModuleError`.
 
 A framework integration is a wrapper around the service. It registers one
 route for each entry of `endpoints`, turns a request into a raw input and a
-caller, calls `respond`, and sends the status and the body.
+caller, calls `respond`, and sends the status, the headers, and the body.
+
+`respond` answers as HTTP does, and throws for nothing but an id that the
+bundle lacks:
+
+- An error that the endpoint may answer with is its status and its problem
+  details object, as RFC 9457 defines it, with the header
+  `content-type: application/problem+json`. These are the classes of
+  `withErrors`, `InvalidInputError` for an endpoint with a validator,
+  `UnauthorizedError` for one that requires a caller, and `ForbiddenError`
+  for one with scopes. A 401 has the `challenge` of the options as its
+  `www-authenticate` header, when the options have one. The class that the endpoint declares
+  sets the status, the title, and the type, so the answer is what the
+  document says.
+- Any other error is a 500 whose problem says nothing of the cause: an
+  error that is no `ApiaryError`, an `ApiaryError` that the endpoint does
+  not declare, extensions that the class of the error rejects, an output
+  that fails its validator, or a route module that fails to load.
+
+`onError(error, { id, caller })` takes each error of the second kind. An
+undeclared `ApiaryError` comes inside an `UndeclaredError`, and rejected
+extensions inside an `InvalidExtensionsError`, each with the error of the
+handler as its `cause`. The default writes the error with `console.error`.
+
+```ts
+const apiary = makeApiary(bundle, {
+  onError: (error, { id }) => logger.error({ err: error, endpoint: id }),
+});
+```
 
 ## One endpoint
 
 ```ts
 import getUser from "@acme/api/routes/getUsersById";
-import { invoke, ApiaryError } from "open-apiary";
+import { invoke, isApiaryError } from "open-apiary";
 
 try {
   const { status, body } = await invoke(
@@ -60,31 +90,35 @@ try {
     },
   );
 } catch (error) {
-  if (error instanceof ApiaryError) {
-    // error.status, error.body
+  if (isApiaryError(error)) {
+    // error.status, error.code, error.detail, error.extensions
   }
 }
 ```
 
 `invoke` runs these steps:
 
-1. It checks the scopes of the endpoint against the caller with `authorize`.
-   A failure is `ForbiddenError`, status 403. The default requires every
+1. It checks that an endpoint that requires a caller has one: the caller is
+   `undefined` for a request with none. A failure is `UnauthorizedError`,
+   status 401. Then it checks the scopes of the endpoint against the caller
+   with `authorize`. A failure is `ForbiddenError`, status 403. The default requires every
    scope of the endpoint in the scopes of the caller.
 2. It parses `path`, `query`, `headers`, and `body` with the validators of
    the endpoint. A missing `path`, `query`, or `headers` is an empty object.
-   A failure is `InvalidInputError`, status 400, with the issues of every
-   part.
+   A failure is `InvalidInputError`, status 400. Its `errors` extension
+   lists the issues of every part: where the value is (`in`), its JSON
+   Pointer (`pointer`), and what is wrong with it (`detail`).
 3. It opens a scope of the container and runs the handler with a context:
    `caller`, `endpoint`, and `resolve`.
 4. It disposes the scope, and with it each scoped service that the handler
    resolved, whether the handler returned or threw.
 5. It parses the value with the output validator. A failure is
-   `InvalidOutputError`, status 500.
+   `InvalidOutputError`, which is no `ApiaryError`: the fault is in the API.
 
 The result is `{ status, body }`. The body is typed from the output
-validator of the endpoint. An `ApiaryError` from the handler propagates as
-it is, and so does any other error.
+validator of the endpoint. `invoke` checks no error against `withErrors`:
+an `ApiaryError` from the handler propagates as it is, and so does any
+other error. `respond` is what turns them into answers.
 
 ## Services
 

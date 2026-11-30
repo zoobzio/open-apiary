@@ -71,10 +71,10 @@ export interface KitConfig {
   openapi?: OpenApiConfig;
 
   /**
-   * The security scheme that the scopes of an endpoint bind to. The name is a
-   * key of `openapi.components.securitySchemes`. An endpoint with scopes
-   * requires it. The kit lists the scopes of each endpoint under that scheme
-   * in the `security` of its operation.
+   * The security scheme of the endpoints that require a caller. The name is
+   * a key of `openapi.components.securitySchemes`. An endpoint with
+   * `withAuth` or with scopes requires it. The kit lists the scheme, with
+   * the scopes of the endpoint, in the `security` of its operation.
    */
   security?: string;
 }

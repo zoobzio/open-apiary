@@ -2,8 +2,9 @@ import type { AnyEndpoint, Bundle, BundleEntry } from "@open-apiary/schema";
 import type { User } from "./fixture";
 
 import {
-  ApiaryError,
+  ConflictError,
   DEFINITION,
+  ForbiddenError,
   apiary as define,
   operationId,
 } from "@open-apiary/schema";
@@ -11,12 +12,21 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
-  ForbiddenError,
+  InvalidExtensionsError,
+  InvalidOutputError,
   InvalidRouteModuleError,
+  UndeclaredError,
   UnknownEndpointError,
 } from "../src/error";
 import { makeApiary } from "../src/factory";
-import { anonymous, caller, createUser, getUser, whoami } from "./fixture";
+import {
+  UserNotFound,
+  anonymous,
+  caller,
+  createUser,
+  getUser,
+  whoami,
+} from "./fixture";
 
 /** Makes the bundle entry of an endpoint, as `apiary build` writes it. */
 const entryOf = <E extends AnyEndpoint>(endpoint: E): BundleEntry<E> => {
@@ -211,44 +221,289 @@ describe("respond", () => {
     });
   });
 
-  it("answers with the status and the body of an ApiaryError", async () => {
+  it("answers with the problem of an error that the endpoint declares", async () => {
     const apiary = makeApiary(bundle);
     expect(
       await apiary.respond("getUsersById", { path: { id: "missing" } }, caller),
-    ).toEqual({ status: 404, body: { code: "not_found" } });
+    ).toEqual({
+      status: 404,
+      body: {
+        type: "about:blank",
+        title: "Not Found",
+        status: 404,
+        detail: "no such user",
+        code: "user_not_found",
+        id: "missing",
+      },
+      headers: { "content-type": "application/problem+json" },
+    });
+  });
+
+  it("answers with a 403 for a caller without the scopes of the endpoint", async () => {
+    const apiary = makeApiary(bundle);
     expect(
       await apiary.respond("getUsersById", { path: { id: "42" } }, anonymous),
     ).toEqual({
       status: 403,
-      body: { error: "forbidden", scopes: ["users:read"] },
+      body: {
+        type: "about:blank",
+        title: "Forbidden",
+        status: 403,
+        detail: "the caller lacks a scope of: users:read",
+        code: "forbidden",
+        scopes: ["users:read"],
+      },
+      headers: { "content-type": "application/problem+json" },
     });
+  });
+
+  it("answers with a 401 for a request with no caller, and the challenge of the options", async () => {
+    const plain = makeApiary(bundle);
+    expect(
+      await plain.respond("getUsersById", { path: { id: "42" } }, undefined),
+    ).toEqual({
+      status: 401,
+      body: {
+        type: "about:blank",
+        title: "Unauthorized",
+        status: 401,
+        detail: "the request has no caller",
+        code: "unauthorized",
+      },
+      headers: { "content-type": "application/problem+json" },
+    });
+    const challenging = makeApiary(bundle, { challenge: 'Bearer realm="api"' });
+    const result = await challenging.respond(
+      "getUsersById",
+      { path: { id: "42" } },
+      undefined,
+    );
+    expect(result.headers).toEqual({
+      "content-type": "application/problem+json",
+      "www-authenticate": 'Bearer realm="api"',
+    });
+    // No other status carries the challenge.
+    const forbidden = await challenging.respond(
+      "getUsersById",
+      { path: { id: "42" } },
+      anonymous,
+    );
+    expect(forbidden.headers).toEqual({
+      "content-type": "application/problem+json",
+    });
+  });
+
+  it("answers with a 400 for an input that fails its validator", async () => {
+    const apiary = makeApiary(bundle);
     const invalid = await apiary.respond("getUsersById", {}, caller);
     expect(invalid.status).toBe(400);
-  });
-
-  it("answers with the message of an ApiaryError that has no body", async () => {
-    const teapot = define.GET("/teapot", {}, z.string()).handle(() => {
-      throw new ApiaryError(418, "short and stout");
-    });
-    const apiary = makeApiary({ endpoints: { getTeapot: entryOf(teapot) } });
-    expect(await apiary.respond("getTeapot", {}, anonymous)).toEqual({
-      status: 418,
-      body: { error: "short and stout" },
+    expect(invalid.body).toMatchObject({
+      type: "about:blank",
+      title: "Bad Request",
+      status: 400,
+      code: "invalid_input",
+      errors: [{ in: "path", pointer: "#/id" }],
     });
   });
 
-  it("passes on an error that is not an ApiaryError", async () => {
-    const broken = define.GET("/broken", {}, z.string()).handle(() => {
-      throw new Error("boom");
-    });
-    const apiary = makeApiary<Bundle>({
-      endpoints: { getBroken: entryOf(broken) },
-    });
-    expect(await rejection(apiary.respond("getBroken", {}, anonymous))).toEqual(
-      new Error("boom"),
+  it("calls no `onError` for an error that the endpoint may answer with", async () => {
+    const onError = vi.fn();
+    const apiary = makeApiary(bundle, { onError });
+    await apiary.respond("getUsersById", { path: { id: "missing" } }, caller);
+    await apiary.respond("getUsersById", { path: { id: "42" } }, anonymous);
+    await apiary.respond("getUsersById", {}, caller);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+/** The answer for an error that the endpoint does not declare. */
+const INTERNAL = {
+  status: 500,
+  body: {
+    type: "about:blank",
+    title: "Internal Server Error",
+    status: 500,
+    code: "internal_error",
+  },
+  headers: { "content-type": "application/problem+json" },
+};
+
+describe("respond, for an error that the endpoint does not declare", () => {
+  /** Makes a service over one endpoint, with an `onError` that records. */
+  const over = (endpoint: AnyEndpoint) => {
+    const onError = vi.fn();
+    const apiary = makeApiary<Bundle>(
+      { endpoints: { getIt: { ...entryOf(endpoint), id: "getIt" } } },
+      { onError },
     );
-    expect(
-      await rejection(apiary.respond("nope", {}, anonymous)),
-    ).toBeInstanceOf(UnknownEndpointError);
+    return { apiary, onError };
+  };
+
+  it("answers with a 500 that says nothing of an error that is no ApiaryError", async () => {
+    const boom = new Error("boom");
+    const { apiary, onError } = over(
+      define.GET("/it", {}, z.string()).handle(() => {
+        throw boom;
+      }),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(boom, {
+      id: "getIt",
+      caller: anonymous,
+    });
+  });
+
+  it("answers with a 500 for an ApiaryError that the endpoint does not declare", async () => {
+    const { apiary, onError } = over(
+      define.GET("/it", {}, z.string()).handle(() => {
+        throw new ConflictError("taken");
+      }),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    const reported = onError.mock.calls[0]?.[0] as UndeclaredError;
+    expect(reported).toBeInstanceOf(UndeclaredError);
+    expect(reported.id).toBe("getIt");
+    expect(reported.cause).toBeInstanceOf(ConflictError);
+    expect(reported.message).toContain('"conflict" (409)');
+    expect(reported.message).toContain(".withErrors()");
+  });
+
+  it("answers with a 500 for a forbidden that an endpoint with no scopes throws", async () => {
+    const { apiary, onError } = over(
+      define.GET("/it", {}, z.string()).handle(() => {
+        throw new ForbiddenError({}, "not yours");
+      }),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UndeclaredError);
+  });
+
+  it("answers with the error when the endpoint declares it", async () => {
+    const { apiary, onError } = over(
+      define
+        .GET("/it", {}, z.string())
+        .handle(() => {
+          throw new ForbiddenError({}, "not yours");
+        })
+        .withErrors(ForbiddenError),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toMatchObject({
+      status: 403,
+      body: { code: "forbidden", detail: "not yours" },
+    });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("answers with a 500 for extensions that the class of the error rejects", async () => {
+    const { apiary, onError } = over(
+      define
+        .GET("/it", {}, z.string())
+        .handle(() => {
+          throw new UserNotFound({ id: 42 as never });
+        })
+        .withErrors(UserNotFound),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(InvalidExtensionsError);
+  });
+
+  it("answers with what the declared class says, for an error of another class with its code", async () => {
+    class Twin extends define.error("user_not_found", 410, {
+      title: "Elsewhere",
+      extensions: z.object({ id: z.string(), extra: z.string() }),
+    }) {}
+    const { apiary } = over(
+      define
+        .GET("/it", {}, z.string())
+        .handle(() => {
+          throw new Twin({ id: "42", extra: "dropped" }, "moved");
+        })
+        .withErrors(UserNotFound),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual({
+      status: 404,
+      body: {
+        type: "about:blank",
+        title: "Not Found",
+        status: 404,
+        detail: "moved",
+        code: "user_not_found",
+        id: "42",
+      },
+      headers: { "content-type": "application/problem+json" },
+    });
+  });
+
+  it("answers with a 500 for an output that fails its validator", async () => {
+    const { apiary, onError } = over(
+      define.GET("/it", {}, z.string()).handle(() => 42 as never),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(InvalidOutputError);
+  });
+
+  it("answers with a 500 for a route module that fails to load", async () => {
+    const onError = vi.fn();
+    const gone = new Error("no module");
+    const apiary = makeApiary<Bundle>(
+      {
+        endpoints: {
+          getIt: { ...entryOf(whoami), load: () => Promise.reject(gone) },
+        },
+      },
+      { onError },
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    expect(onError.mock.calls[0]?.[0]).toBe(gone);
+  });
+
+  it("writes the error with `console.error` when the service has no `onError`", async () => {
+    const boom = new Error("boom");
+    const apiary = makeApiary<Bundle>({
+      endpoints: {
+        getIt: entryOf(
+          define.GET("/it", {}, z.string()).handle(() => {
+            throw boom;
+          }),
+        ),
+      },
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+      expect(log).toHaveBeenCalledExactlyOnceWith(boom);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("answers with the 500 when `onError` throws or rejects", async () => {
+    for (const onError of [
+      () => {
+        throw new Error("the log is down");
+      },
+      () => Promise.reject(new Error("the log is down")),
+    ]) {
+      const apiary = makeApiary<Bundle>(
+        {
+          endpoints: {
+            getIt: entryOf(
+              define.GET("/it", {}, z.string()).handle(() => {
+                throw new Error("boom");
+              }),
+            ),
+          },
+        },
+        { onError },
+      );
+      expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    }
+  });
+
+  it("throws for an id that the bundle lacks", async () => {
+    const apiary = makeApiary<Bundle>(bundle);
+    await expect(apiary.respond("nope", {}, anonymous)).rejects.toBeInstanceOf(
+      UnknownEndpointError,
+    );
   });
 });

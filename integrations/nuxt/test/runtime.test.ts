@@ -20,11 +20,11 @@ const getUser = apiary
     { path: z.object({ id: z.string() }) },
     z.object({ id: z.string(), by: z.string() }),
   )
+  .withScopes("users:read")
   .handle((ctx, input) => ({
     id: input.path.id,
     by: String(ctx.caller.subject ?? ""),
-  }))
-  .withScopes("users:read");
+  }));
 
 /**
  * The server, as Nitro would assemble it from what the module registers: a
@@ -100,11 +100,24 @@ describe("a route handler", () => {
     expect(await res.json()).toEqual({ id: "42", by: "ada" });
   });
 
-  it("answers 403 for a request that no middleware describes", async () => {
+  it("answers 401 for a request that no middleware describes", async () => {
     const res = await send("/api/users/42");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    expect(await res.json()).toMatchObject({
+      status: 401,
+      code: "unauthorized",
+    });
+  });
+
+  it("answers 403 for a caller without the scopes", async () => {
+    const res = await send("/api/users/42", {
+      headers: { "x-scopes": "users:write" },
+    });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({
-      error: "forbidden",
+    expect(await res.json()).toMatchObject({
+      status: 403,
+      code: "forbidden",
       scopes: ["users:read"],
     });
   });

@@ -8,22 +8,20 @@ import {
   getRequestHeaders,
   getRouterParams,
   readBody,
+  setResponseHeaders,
   setResponseStatus,
 } from "h3";
 
 /** The methods that carry a body. */
 const WITH_BODY = new Set(["POST", "PUT", "PATCH"]);
 
-/** The caller with no scopes, for a request that no middleware describes. */
-const ANONYMOUS: Caller = { scopes: [] };
-
 /**
  * Returns the caller of a request: `event.context.apiary.caller` when a
- * middleware set it, else the anonymous caller.
+ * middleware set it, else `undefined`, which is a request with no caller.
  */
-export const callerOf = (event: H3Event): Caller => {
+export const callerOf = (event: H3Event): Caller | undefined => {
   const context = event.context as { apiary?: { caller?: Caller } };
-  return context.apiary?.caller ?? ANONYMOUS;
+  return context.apiary?.caller;
 };
 
 /** Normalizes a path: one leading slash, no trailing slash, `""` for the root. */
@@ -54,8 +52,10 @@ export const toH3Route = (route: string, base = ""): string => {
  * the path parameters of the router, the query, the headers, and the body,
  * and hands them to the service with the caller of the request. What the
  * service answers becomes the response: the status and the body of the
- * endpoint, or those of an `ApiaryError`. A result with no body is an empty
- * response. Any other error propagates to h3.
+ * endpoint, or the problem details object of an error, as
+ * `application/problem+json`. A result with no body is an empty response.
+ * The service answers every error of the endpoint, so none reaches h3. An
+ * error of `caller` does.
  *
  * The handler matches no route. The router that it is registered on does,
  * under the route that {@link toH3Route} makes:
@@ -89,8 +89,15 @@ export const defineApiaryRoute = <B extends Bundle>(
       headers: getRequestHeaders(event),
       body: WITH_BODY.has(method) ? await readBody(event) : undefined,
     };
-    const { status, body } = await apiary.respond(id, raw, await caller(event));
+    const { status, body, headers } = await apiary.respond(
+      id,
+      raw,
+      await caller(event),
+    );
     setResponseStatus(event, status);
+    if (headers !== undefined) {
+      setResponseHeaders(event, headers);
+    }
     // h3 takes `undefined` as "not handled" and moves on to the next
     // handler. An endpoint with no body, such as a 204, answers `null`.
     return body ?? null;

@@ -6,17 +6,20 @@ import type {
   Context,
   OutputOfEndpoint,
 } from "@open-apiary/schema";
-import type { Issue, Options, RawInput, Result } from "./types";
+import type { Issue } from "@open-apiary/schema";
+import type { Options, OutputIssue, RawInput, Result } from "./types";
 
 import { makeContainer } from "@open-apiary/container";
-import { DEFINITION, operationId } from "@open-apiary/schema";
-
 import {
+  DEFINITION,
   ForbiddenError,
   InvalidInputError,
-  InvalidOutputError,
-  UnhandledEndpointError,
-} from "./error";
+  operationId,
+  requiresCaller,
+  UnauthorizedError,
+} from "@open-apiary/schema";
+
+import { InvalidOutputError, UnhandledEndpointError } from "./error";
 
 /** The parts of an input, in the order the core parses them. */
 const PARTS = ["path", "query", "headers", "body"] as const;
@@ -28,12 +31,31 @@ const EMPTY = makeContainer<Context>();
 const subset = (caller: Caller, scopes: readonly string[]): boolean =>
   scopes.every((scope) => caller.scopes.includes(scope));
 
-/** Turns the issues of a Zod error into issues of one part. */
-const issuesOf = (part: Issue["part"], error: z.ZodError): Issue[] =>
+/** The name of each part in an issue: the `in` of an OpenAPI parameter. */
+const IN = {
+  path: "path",
+  query: "query",
+  headers: "header",
+  body: "body",
+} as const;
+
+/**
+ * Makes the JSON Pointer of a path, as a URI fragment: `["a", 0]` becomes
+ * `#/a/0`, and the empty path `#`.
+ */
+export const pointerOf = (path: readonly PropertyKey[]): string =>
+  `#${path
+    .map(
+      (key) =>
+        `/${encodeURIComponent(String(key).replace(/~/g, "~0").replace(/\//g, "~1"))}`,
+    )
+    .join("")}`;
+
+/** Turns the issues of a Zod error into pointers and details. */
+const issuesOf = (error: z.ZodError): OutputIssue[] =>
   error.issues.map((issue) => ({
-    part,
-    path: issue.path,
-    message: issue.message,
+    pointer: pointerOf(issue.path),
+    detail: issue.message,
   }));
 
 /**
@@ -59,17 +81,23 @@ export const parseInput = (
     if (result.success) {
       input[part] = result.data;
     } else {
-      issues.push(...issuesOf(part, result.error));
+      issues.push(
+        ...issuesOf(result.error).map((issue) => ({ in: IN[part], ...issue })),
+      );
     }
   }
   if (issues.length > 0) {
-    throw new InvalidInputError(issues);
+    throw new InvalidInputError(
+      { errors: issues },
+      `the input is invalid —\n${issues.map((issue) => `  ${issue.in} ${issue.pointer}: ${issue.detail}`).join("\n")}`,
+    );
   }
   return input;
 };
 
 /**
- * Calls one endpoint. The function checks the scopes of the caller, parses
+ * Calls one endpoint. The function checks that an endpoint that requires a
+ * caller has one, checks the scopes of the caller, parses
  * each part of the input, runs the handler, and parses what the handler
  * returns with the output validator. The handler runs in one scope of the
  * container of the options: a scoped service that it resolves is built once
@@ -88,8 +116,10 @@ export const parseInput = (
  *
  * @param endpoint - The endpoint.
  * @param raw - The input, as the request carried it.
- * @param caller - Who calls.
+ * @param caller - Who calls, or `undefined` for a request with no caller.
  * @param options - The authorization function and the container.
+ * @throws UnauthorizedError when the endpoint requires a caller and the
+ * request has none.
  * @throws ForbiddenError when the caller lacks a scope of the endpoint.
  * @throws InvalidInputError when a part of the input fails its validator.
  * @throws UnhandledEndpointError when the endpoint has no handler.
@@ -101,14 +131,24 @@ export const parseInput = (
 export const invoke = async <E extends AnyEndpoint>(
   endpoint: E,
   raw: RawInput,
-  caller: Caller,
+  caller: Caller | undefined,
   options: Options = {},
 ): Promise<Result<OutputOfEndpoint<E>>> => {
   const definition = endpoint[DEFINITION];
   const authorize = options.authorize ?? subset;
 
-  if (definition.scopes.length > 0 && !authorize(caller, definition.scopes)) {
-    throw new ForbiddenError(definition.scopes);
+  if (caller === undefined) {
+    if (requiresCaller(definition)) {
+      throw new UnauthorizedError("the request has no caller");
+    }
+  } else if (
+    definition.scopes.length > 0 &&
+    !authorize(caller, definition.scopes)
+  ) {
+    throw new ForbiddenError(
+      { scopes: [...definition.scopes] },
+      `the caller lacks a scope of: ${definition.scopes.join(", ")}`,
+    );
   }
   const input = parseInput(definition.input, raw);
 
@@ -133,7 +173,7 @@ export const invoke = async <E extends AnyEndpoint>(
 
   const output = definition.output.safeParse(body);
   if (!output.success) {
-    throw new InvalidOutputError(issuesOf("output", output.error));
+    throw new InvalidOutputError(issuesOf(output.error));
   }
   return {
     status: definition.status,

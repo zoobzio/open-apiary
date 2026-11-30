@@ -18,7 +18,7 @@ export default class RequestAudit implements Audit {
   private readonly trail: Trail;
 
   constructor(ctx: Context) {
-    this.subject = String(ctx.caller.subject ?? "anonymous");
+    this.subject = ctx.caller?.subject ?? "anonymous";
     this.trail = ctx.resolve(TrailContract);
   }
 

@@ -51,8 +51,10 @@ router.get(
 The handler reads the path parameters of the router, the query, the
 headers, and the body, and hands them to the service with the caller of the
 request. What the service answers becomes the response: the status and the
-body of the endpoint, or those of an `ApiaryError`. An id that the service
-lacks throws when the handler is made.
+body of the endpoint, or the problem details object of an error, as
+`application/problem+json`. An error that the endpoint does not declare is
+a 500, which the service hands to its `onError`: no error of an endpoint
+reaches h3. An id that the service lacks throws when the handler is made.
 
 `toH3Route` turns the route of an endpoint into a route of the h3 router:
 `/users/{id}` becomes `/users/:id`.
@@ -79,11 +81,15 @@ createApiaryRouter(apiary, {
   base: "/api",
   caller: (event) => {
     const token = getHeader(event, "authorization");
+    if (token === undefined) {
+      return undefined;
+    }
     return { scopes: scopesOf(token), subject: subjectOf(token) };
   },
 });
 ```
 
 Without the option, the handler reads `event.context.apiary.caller`, which a
-middleware sets. Without either, the caller has no scopes, and an endpoint
-with scopes answers 403.
+middleware sets. Without either, or when the option returns `undefined`,
+the request has no caller, and an endpoint that requires one answers 401.
+A caller without the scopes of an endpoint gets a 403.

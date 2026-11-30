@@ -1,9 +1,19 @@
+import type { ErrorSpec } from "@open-apiary/schema";
 import type { z } from "zod";
 import type { Identified, KitConfig } from "./types";
 
+import {
+  errorsOf,
+  InternalError,
+  isErrorClass,
+  PROBLEM_TYPE,
+  requiresCaller,
+  REASONS,
+  RESERVED,
+} from "@open-apiary/schema";
 import { z as zod } from "zod";
 
-import { OPENAPI_VERSION, REASONS } from "./constant";
+import { OPENAPI_VERSION } from "./constant";
 import { InvalidSourceError } from "./error";
 import { merge, record } from "./util";
 import { whereOf } from "./validate";
@@ -59,6 +69,137 @@ const response = (
   };
 };
 
+/** The title and the schema of each problem of a build, by component name. */
+type Problems = Map<string, { title: string; schema: Record<string, unknown> }>;
+
+/**
+ * The name of the component of an error: the code in Pascal case, then
+ * `Problem`. `user_not_found` becomes `UserNotFoundProblem`.
+ */
+export const componentOf = (code: string): string =>
+  `${code
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word !== "")
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join("")}Problem`;
+
+/**
+ * Makes the schema of the problem of an error: the members that RFC 9457
+ * defines, `code`, and each extension. The status and the code are
+ * constants, and so is a type other than `about:blank`.
+ *
+ * @throws When the class breaks a rule of `apiary.error`.
+ */
+const problemSchema = (error: ErrorSpec): Record<string, unknown> => {
+  if (error.code === "") {
+    throw new Error("the code of an error is a string that is not empty");
+  }
+  if (
+    !Number.isInteger(error.status) ||
+    error.status < 400 ||
+    error.status > 599
+  ) {
+    throw new Error(
+      `the error "${error.code}" has the status ${error.status}, which is not from 400 to 599`,
+    );
+  }
+  const extensions =
+    error.extensions === undefined ? {} : schemaOf(error.extensions, "output");
+  const added = record(extensions.properties) ? extensions.properties : {};
+  const taken = RESERVED.filter((member) => member in added);
+  if (taken.length > 0) {
+    throw new Error(
+      `the extensions of the error "${error.code}" cannot have the ${taken.length === 1 ? "member" : "members"} ${taken.map((member) => `\`${member}\``).join(", ")}`,
+    );
+  }
+  return {
+    type: "object",
+    properties: {
+      type: { type: "string", format: "uri-reference", const: error.type },
+      title: { type: "string" },
+      status: { type: "integer", const: error.status },
+      detail: { type: "string" },
+      instance: { type: "string", format: "uri-reference" },
+      code: { type: "string", const: error.code },
+      ...added,
+    },
+    required: [
+      "type",
+      "title",
+      "status",
+      "code",
+      ...(Array.isArray(extensions.required) ? extensions.required : []),
+    ],
+  };
+};
+
+/**
+ * Makes the error responses of an endpoint: one for each status of the
+ * errors that it may answer with, and the 500 of every endpoint. The body
+ * of each is a problem details object. A status with several errors lists
+ * them under `oneOf`. Each schema goes to `problems`, and the response
+ * refers to it.
+ *
+ * @throws When a member of `withErrors` is no class of an error, when a
+ * class breaks a rule, or when two classes of the build share a code.
+ */
+const errorResponses = (
+  endpoint: Identified,
+  problems: Problems,
+): Record<string, unknown> => {
+  const { definition } = endpoint;
+  for (const error of definition.errors) {
+    if (!isErrorClass(error)) {
+      throw new Error(
+        "`withErrors` takes the classes that `apiary.error` makes, such as `withErrors(NotFoundError)`",
+      );
+    }
+  }
+  const errors = [...errorsOf(definition)];
+  if (!errors.some(({ code }) => code === InternalError.code)) {
+    errors.push(InternalError);
+  }
+
+  const byStatus = new Map<number, ErrorSpec[]>();
+  for (const error of errors) {
+    if (error.status === definition.status) {
+      throw new Error(
+        `the error "${error.code}" has the status ${error.status}, which is the success status of the endpoint`,
+      );
+    }
+    const name = componentOf(error.code);
+    const schema = problemSchema(error);
+    const known = problems.get(name);
+    if (
+      known !== undefined &&
+      (known.title !== error.title ||
+        JSON.stringify(known.schema) !== JSON.stringify(schema))
+    ) {
+      throw new Error(
+        `the error "${error.code}" differs from another error of the API that becomes the component \`${name}\` — an error has one definition`,
+      );
+    }
+    problems.set(name, { title: error.title, schema });
+    byStatus.set(error.status, [...(byStatus.get(error.status) ?? []), error]);
+  }
+
+  const responses: Record<string, unknown> = {};
+  for (const [status, group] of [...byStatus].sort(([a], [b]) => a - b)) {
+    const refs = group.map(({ code }) => ({
+      $ref: `#/components/schemas/${componentOf(code)}`,
+    }));
+    responses[status] = {
+      description: group.length === 1 ? group[0]?.title : describe(status),
+      content: {
+        [PROBLEM_TYPE]: {
+          schema: refs.length === 1 ? refs[0] : { oneOf: refs },
+        },
+      },
+    };
+  }
+  return responses;
+};
+
 /**
  * Makes the operation of an endpoint. The operation has the id, the tags,
  * the parameters of `path`, `query`, and `headers`, the request body, the
@@ -68,9 +209,10 @@ const response = (
 const operation = (
   endpoint: Identified,
   security: string | undefined,
+  problems: Problems,
 ): Record<string, unknown> => {
   const { id, definition } = endpoint;
-  const { input, output, status, errors, scopes, tags, spec } = definition;
+  const { input, output, status, scopes, tags, spec } = definition;
 
   const inferred: Record<string, unknown> = { operationId: id };
   if (tags.length > 0) {
@@ -95,15 +237,12 @@ const operation = (
     };
   }
 
-  const responses: Record<string, unknown> = {
+  inferred.responses = {
     [status]: response(status, output),
+    ...errorResponses(endpoint, problems),
   };
-  for (const [code, validator] of Object.entries(errors)) {
-    responses[code] = response(Number(code), validator);
-  }
-  inferred.responses = responses;
 
-  if (scopes.length > 0 && security !== undefined) {
+  if (requiresCaller(definition) && security !== undefined) {
     inferred.security = [{ [security]: [...scopes] }];
   }
 
@@ -114,15 +253,17 @@ const operation = (
 
 /**
  * Derives the OpenAPI document of a build. The document has one path item
- * for each route and one operation for each endpoint. `info` defaults to
- * the identity of the project. The `openapi` of the config merges over the
- * whole document.
+ * for each route and one operation for each endpoint, and one schema under
+ * `components.schemas` for each error that an endpoint may answer with.
+ * `info` defaults to the identity of the project. The `openapi` of the
+ * config merges over the whole document.
  *
  * @param endpoints - The validated endpoints, in id order.
  * @param config - The config.
  * @param identity - The name and the version of the project.
  * @param root - The absolute project root. Issues name files relative to it.
- * @throws InvalidSourceError when a validator has no JSON Schema form.
+ * @throws InvalidSourceError when a validator has no JSON Schema form, or
+ * when an error of an endpoint breaks a rule.
  */
 export const derive = (
   endpoints: Identified[],
@@ -132,12 +273,17 @@ export const derive = (
 ): Record<string, unknown> => {
   const paths: Record<string, Record<string, unknown>> = {};
   const issues: string[] = [];
+  const problems: Problems = new Map();
 
   for (const endpoint of endpoints) {
     const { route, method } = endpoint.definition;
     try {
       const item = (paths[route] ??= {});
-      item[method.toLowerCase()] = operation(endpoint, config.security);
+      item[method.toLowerCase()] = operation(
+        endpoint,
+        config.security,
+        problems,
+      );
     } catch (error) {
       issues.push(
         `${whereOf(endpoint, root)}: ${error instanceof Error ? error.message : String(error)}`,
@@ -155,6 +301,15 @@ export const derive = (
       version: identity.version ?? "0.0.0",
     },
     paths,
+    ...(problems.size > 0 && {
+      components: {
+        schemas: Object.fromEntries(
+          [...problems]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([name, { schema }]) => [name, schema]),
+        ),
+      },
+    }),
   };
   return merge(document, config.openapi ?? {}) as Record<string, unknown>;
 };

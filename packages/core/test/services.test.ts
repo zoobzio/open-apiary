@@ -7,8 +7,8 @@ import {
   UnregisteredServiceError,
   makeContainer,
 } from "@open-apiary/container";
-import { ApiaryError, apiary as define } from "@open-apiary/schema";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { ConflictError, apiary as define } from "@open-apiary/schema";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
 import { UnfilledContractsError } from "../src/error";
@@ -49,7 +49,7 @@ class CallTrace implements Trace, Service {
     this.n = ctx.resolve(Counter).next();
   }
   describe(): string {
-    const subject = String(this.ctx.caller.subject ?? "anonymous");
+    const subject = String(this.ctx.caller?.subject ?? "anonymous");
     return `${this.ctx.endpoint.id} #${this.n} by ${subject}`;
   }
   async dispose(): Promise<void> {
@@ -68,10 +68,13 @@ const trace = define
   });
 
 /** Resolves the trace, then fails. */
-const fail = define.GET("/fail", {}, z.null()).handle((ctx) => {
-  ctx.resolve(Trace);
-  throw new ApiaryError(409, "no");
-});
+const fail = define
+  .GET("/fail", {}, z.null())
+  .handle((ctx) => {
+    ctx.resolve(Trace);
+    throw new ConflictError("no");
+  })
+  .withErrors(ConflictError);
 
 const bundle = {
   endpoints: {
@@ -125,18 +128,28 @@ describe("a service with registered classes", () => {
     const apiary = makeApiary(bundle)
       .register(Counter, MemoryCounter)
       .register(Trace, CallTrace);
-    await expect(apiary.respond("getFail", {}, anonymous)).resolves.toEqual({
+    await expect(
+      apiary.respond("getFail", {}, anonymous),
+    ).resolves.toMatchObject({
       status: 409,
-      body: { error: "no" },
+      body: { code: "conflict", detail: "no" },
     });
     expect(log).toEqual(["trace 1 disposed"]);
   });
 
   it("throws from the handler for a contract with no class", async () => {
-    const apiary = makeApiary(bundle).register(Counter, MemoryCounter);
-    const call = apiary.respond("getTrace", {}, anonymous);
+    const onError = vi.fn();
+    const apiary = makeApiary(bundle, { onError }).register(
+      Counter,
+      MemoryCounter,
+    );
+    const call = apiary.invoke("getTrace", {}, anonymous);
     await expect(call).rejects.toThrow(UnregisteredServiceError);
     await expect(call).rejects.toMatchObject({ key: "trace" });
+    // `respond` answers with a 500 and reports the error.
+    const result = await apiary.respond("getTrace", {}, anonymous);
+    expect(result.status).toBe(500);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UnregisteredServiceError);
   });
 
   it("rejects a second class under one contract", () => {
@@ -267,7 +280,8 @@ describe("a service over a bundle with services", () => {
       services: [ShippedCounter],
       contracts: ["counter", "mailer", "trace"],
     } satisfies Bundle;
-    const apiary = makeApiary(open);
+    const onError = vi.fn();
+    const apiary = makeApiary(open, { onError });
     const error = (() => {
       try {
         apiary.check();
@@ -284,9 +298,9 @@ describe("a service over a bundle with services", () => {
     await expect(apiary.invoke("getTrace", {}, anonymous)).rejects.toThrow(
       UnfilledContractsError,
     );
-    await expect(apiary.respond("getTrace", {}, anonymous)).rejects.toThrow(
-      UnfilledContractsError,
-    );
+    // `respond` answers with a 500 and reports the error.
+    expect((await apiary.respond("getTrace", {}, anonymous)).status).toBe(500);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UnfilledContractsError);
   });
 
   it("counts a registered class as one that fills a contract", () => {

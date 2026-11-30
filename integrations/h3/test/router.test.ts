@@ -116,11 +116,17 @@ describe("toH3Route", () => {
 });
 
 describe("callerOf", () => {
-  it("falls back to the anonymous caller", () => {
+  it("is undefined for a request that no middleware describes", () => {
     const bare = { context: {} } as H3Event;
     const empty = { context: { apiary: {} } } as unknown as H3Event;
-    expect(callerOf(bare)).toEqual({ scopes: [] });
-    expect(callerOf(empty)).toEqual({ scopes: [] });
+    expect(callerOf(bare)).toBeUndefined();
+    expect(callerOf(empty)).toBeUndefined();
+  });
+
+  it("is the caller that a middleware set", () => {
+    const caller = { scopes: ["users:read"] };
+    const event = { context: { apiary: { caller } } } as unknown as H3Event;
+    expect(callerOf(event)).toBe(caller);
   });
 });
 
@@ -139,6 +145,7 @@ describe("a route", () => {
         defineApiaryRoute(
           mockApiary(endpoints, { authorize: () => true }),
           "getUsersById",
+          { caller: () => ({ scopes: [] }) },
         ),
       ),
     );
@@ -184,7 +191,7 @@ describe("a route", () => {
     );
     const hit = sender(target);
 
-    // h3 logs an error that is not an H3Error as unhandled.
+    // The service writes the error of the load with `console.error`.
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect((await hit("/health")).status).toBe(500);
@@ -252,9 +259,35 @@ describe("a call", () => {
   });
 
   it("prefers the static route over the parameter", async () => {
-    const res = await send("/api/users/me");
+    const res = await send("/api/users/me", { headers: { "x-scopes": "" } });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ id: "me", name: "" });
+  });
+
+  it("answers 401 for a request with no caller, when the endpoint requires one", async () => {
+    for (const path of ["/api/users/me", `/api/users/${FOUND}`]) {
+      const res = await send(path);
+      expect(res.status).toBe(401);
+      expect(res.headers.get("content-type")).toBe("application/problem+json");
+      expect(res.headers.get("www-authenticate")).toBeNull();
+      expect(await res.json()).toEqual({
+        type: "about:blank",
+        title: "Unauthorized",
+        status: 401,
+        detail: "the request has no caller",
+        code: "unauthorized",
+      });
+    }
+  });
+
+  it("sends the challenge of the service with a 401", async () => {
+    const target = createApp();
+    target.use(
+      createApiaryRouter(mockApiary(endpoints, { challenge: "Bearer" })),
+    );
+    const res = await sender(target)("/users/me");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe("Bearer");
   });
 
   it("gives the handler the caller of the middleware", async () => {
@@ -265,10 +298,17 @@ describe("a call", () => {
   });
 
   it("answers 403 with the scopes when the caller lacks them", async () => {
-    const res = await send(`/api/users/${FOUND}`);
+    const res = await send(`/api/users/${FOUND}`, {
+      headers: { "x-scopes": "" },
+    });
     expect(res.status).toBe(403);
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
     expect(await res.json()).toEqual({
-      error: "forbidden",
+      type: "about:blank",
+      title: "Forbidden",
+      status: 403,
+      detail: "the caller lacks a scope of: users:read",
+      code: "forbidden",
       scopes: ["users:read"],
     });
   });
@@ -281,12 +321,19 @@ describe("a call", () => {
     expect(await res.json()).toEqual({ id: FOUND, name: "Ada" });
   });
 
-  it("sends the status and the body of an ApiaryError", async () => {
+  it("sends the problem of an error that the endpoint declares", async () => {
     const res = await send(`/api/users/${MISSING}`, {
       headers: { "x-scopes": "users:read" },
     });
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    expect(await res.json()).toEqual({
+      type: "about:blank",
+      title: "Not Found",
+      status: 404,
+      detail: "no such user",
+      code: "not_found",
+    });
   });
 
   it("answers 400 for a path parameter that fails its validator", async () => {
@@ -295,9 +342,9 @@ describe("a call", () => {
     });
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.error).toBe("invalid_input");
-    expect(body.issues).toEqual([
-      expect.objectContaining({ part: "path", path: ["id"] }),
+    expect(body.code).toBe("invalid_input");
+    expect(body.errors).toEqual([
+      { in: "path", pointer: "#/id", detail: expect.any(String) },
     ]);
   });
 
@@ -324,15 +371,15 @@ describe("a call", () => {
   it("answers 400 for a body that fails its validator", async () => {
     const res = await json("POST", "/api/users", { name: "" });
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe("invalid_input");
+    expect((await res.json()).code).toBe("invalid_input");
   });
 
   it("answers 400 for a POST with no body", async () => {
     const res = await send("/api/users", { method: "POST" });
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.error).toBe("invalid_input");
-    expect(body.issues[0].part).toBe("body");
+    expect(body.code).toBe("invalid_input");
+    expect(body.errors[0].in).toBe("body");
   });
 
   it("answers a 204 with no body", async () => {
@@ -358,14 +405,32 @@ describe("a call", () => {
     expect(await (await sender(target)("/nope")).text()).toBe("fallback");
   });
 
-  it("leaves an error that is not an ApiaryError to h3", async () => {
+  it("answers a 500 that says nothing of an error that the endpoint does not declare", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const res = await send("/api/broken");
-      expect(res.status).toBe(500);
+      for (const path of ["/api/broken", "/api/undeclared"]) {
+        const res = await send(path);
+        expect(res.status).toBe(500);
+        expect(res.headers.get("content-type")).toBe(
+          "application/problem+json",
+        );
+        expect(await res.json()).toEqual({
+          type: "about:blank",
+          title: "Internal Server Error",
+          status: 500,
+          code: "internal_error",
+        });
+      }
+      // The service reports each one: h3 sees no error.
+      expect(log).toHaveBeenCalledTimes(2);
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("sends a success as JSON", async () => {
+    const res = await send("/api/health");
+    expect(res.headers.get("content-type")).toContain("application/json");
   });
 });
 
@@ -396,7 +461,10 @@ describe("the options", () => {
   });
 
   it("leave the scopes to the `authorize` of the service", async () => {
-    const hit = mount({}, bare({ authorize: () => true }));
+    const hit = mount(
+      { caller: () => ({ scopes: [] }) },
+      bare({ authorize: () => true }),
+    );
     expect((await hit(`/users/${FOUND}`)).status).toBe(200);
   });
 

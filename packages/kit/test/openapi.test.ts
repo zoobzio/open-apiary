@@ -1,11 +1,17 @@
 import type { Identified, KitConfig } from "../src/types";
 
-import { apiary } from "@open-apiary/schema";
+import {
+  apiary,
+  BadGatewayError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { InvalidSourceError } from "../src/error";
-import { derive } from "../src/openapi";
+import { componentOf, derive } from "../src/openapi";
 import { CONFIG, ROOT, endpointOf, identifiedOf, thrown } from "./helpers";
 
 /** The identity of the project under test. */
@@ -25,8 +31,30 @@ const secured: KitConfig = {
 /** The output of most endpoints under test. */
 const User = z.object({ id: z.string(), name: z.string() });
 
-/** The body of an error response. */
-const Problem = z.object({ message: z.string() });
+/** An error with an extension. */
+class UserNotFound extends apiary.error("user_not_found", 404, {
+  extensions: z.object({ id: z.string(), hint: z.string().optional() }),
+}) {}
+
+/** The response of a problem under one component. */
+const problem = (description: string, component: string) => ({
+  description,
+  content: {
+    "application/problem+json": {
+      schema: { $ref: `#/components/schemas/${component}` },
+    },
+  },
+});
+
+/** The 500 of every operation. */
+const INTERNAL = problem("Internal Server Error", "InternalErrorProblem");
+
+/** Reads the schemas of the components out of a document. */
+const schemasOf = (
+  doc: Record<string, unknown>,
+): Record<string, Record<string, unknown>> =>
+  (doc.components as { schemas: Record<string, Record<string, unknown>> })
+    .schemas;
 
 /** A complete endpoint with nothing but a route and an output. */
 const listUsers = apiary.GET("/users", {}, z.array(User)).handle(() => []);
@@ -299,10 +327,11 @@ describe("derive", () => {
           },
         },
       },
+      500: INTERNAL,
     });
     expect(
       Object.keys(operationOf(doc, "/users", "post").responses as object),
-    ).toEqual(["201"]);
+    ).toEqual(["201", "400", "500"]);
     expect(
       (
         operationOf(doc, "/users", "post").responses as Record<
@@ -313,7 +342,7 @@ describe("derive", () => {
     ).toBe("Created");
     expect(
       Object.keys(operationOf(doc, "/users", "put").responses as object),
-    ).toEqual(["202"]);
+    ).toEqual(["202", "500"]);
   });
 
   it("writes a 204 response with no content", () => {
@@ -332,6 +361,8 @@ describe("derive", () => {
     ]);
     expect(operationOf(doc, "/users/{id}", "delete").responses).toEqual({
       204: { description: "No Content" },
+      400: problem("Bad Request", "InvalidInputProblem"),
+      500: INTERNAL,
     });
   });
 
@@ -346,34 +377,268 @@ describe("derive", () => {
     expect(responses[299]?.description).toBe("Response 299");
   });
 
-  it("adds a response for each error of withErrors", () => {
+  it("adds a response for each error of withErrors, and the 500", () => {
     const doc = document([
       identifiedOf(
-        listUsers.withErrors({ 404: Problem }).withErrors({ 403: Problem }),
+        listUsers.withErrors(UserNotFound).withErrors(BadGatewayError),
         "src/list.ts",
       ),
     ]);
-    const responses = operationOf(doc, "/users", "get").responses as Record<
-      string,
-      unknown
-    >;
-    expect(Object.keys(responses)).toEqual(["200", "403", "404"]);
-    expect(responses[404]).toEqual({
+    expect(operationOf(doc, "/users", "get").responses).toMatchObject({
+      404: problem("Not Found", "UserNotFoundProblem"),
+      500: INTERNAL,
+      502: problem("Bad Gateway", "BadGatewayProblem"),
+    });
+    expect(
+      Object.keys(operationOf(doc, "/users", "get").responses as object),
+    ).toEqual(["200", "404", "500", "502"]);
+  });
+
+  it("writes the schema of each problem under the components, in name order", () => {
+    const doc = document([
+      identifiedOf(listUsers.withErrors(UserNotFound), "src/list.ts"),
+    ]);
+    expect(schemasOf(doc)).toEqual({
+      InternalErrorProblem: {
+        type: "object",
+        properties: {
+          type: {
+            type: "string",
+            format: "uri-reference",
+            const: "about:blank",
+          },
+          title: { type: "string" },
+          status: { type: "integer", const: 500 },
+          detail: { type: "string" },
+          instance: { type: "string", format: "uri-reference" },
+          code: { type: "string", const: "internal_error" },
+        },
+        required: ["type", "title", "status", "code"],
+      },
+      UserNotFoundProblem: {
+        type: "object",
+        properties: {
+          type: {
+            type: "string",
+            format: "uri-reference",
+            const: "about:blank",
+          },
+          title: { type: "string" },
+          status: { type: "integer", const: 404 },
+          detail: { type: "string" },
+          instance: { type: "string", format: "uri-reference" },
+          code: { type: "string", const: "user_not_found" },
+          id: { type: "string" },
+          hint: { type: "string" },
+        },
+        required: ["type", "title", "status", "code", "id"],
+      },
+    });
+    expect(Object.keys(schemasOf(doc))).toEqual([
+      "InternalErrorProblem",
+      "UserNotFoundProblem",
+    ]);
+  });
+
+  it("writes the type of an error that names one", () => {
+    class Quota extends apiary.error("quota_exceeded", 429, {
+      title: "Quota Exceeded",
+      type: "https://example.com/problems/quota",
+    }) {}
+    const doc = document([
+      identifiedOf(listUsers.withErrors(Quota), "src/list.ts"),
+    ]);
+    expect(
+      (
+        operationOf(doc, "/users", "get").responses as Record<string, unknown>
+      )[429],
+    ).toEqual(problem("Quota Exceeded", "QuotaExceededProblem"));
+    expect(schemasOf(doc).QuotaExceededProblem?.properties).toMatchObject({
+      type: { const: "https://example.com/problems/quota" },
+    });
+  });
+
+  it("lists the errors of one status under oneOf", () => {
+    class OrgNotFound extends apiary.error("org_not_found", 404) {}
+    const doc = document([
+      identifiedOf(
+        listUsers.withErrors(UserNotFound, OrgNotFound),
+        "src/list.ts",
+      ),
+    ]);
+    expect(
+      (
+        operationOf(doc, "/users", "get").responses as Record<string, unknown>
+      )[404],
+    ).toEqual({
       description: "Not Found",
       content: {
-        "application/json": {
+        "application/problem+json": {
           schema: {
-            type: "object",
-            properties: { message: { type: "string" } },
-            required: ["message"],
-            additionalProperties: false,
+            oneOf: [
+              { $ref: "#/components/schemas/UserNotFoundProblem" },
+              { $ref: "#/components/schemas/OrgNotFoundProblem" },
+            ],
           },
         },
       },
     });
-    expect((responses[403] as { description: string }).description).toBe(
-      "Forbidden",
+  });
+
+  it("adds the 400 of an endpoint with a validator and the 403 of one with scopes", () => {
+    const doc = document(
+      [
+        identifiedOf(
+          apiary
+            .GET("/users/{id}", { path: z.object({ id: z.string() }) }, User)
+            .handle(() => ({ id: "", name: "" }))
+            .withScopes("users:read"),
+          "src/get.ts",
+        ),
+      ],
+      secured,
     );
+    expect(operationOf(doc, "/users/{id}", "get").responses).toMatchObject({
+      400: problem("Bad Request", "InvalidInputProblem"),
+      403: problem("Forbidden", "ForbiddenProblem"),
+      500: INTERNAL,
+    });
+    expect(schemasOf(doc).InvalidInputProblem?.properties).toMatchObject({
+      errors: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            in: { type: "string", enum: ["path", "query", "header", "body"] },
+            pointer: { type: "string" },
+            detail: { type: "string" },
+          },
+        },
+      },
+    });
+    expect(schemasOf(doc).InvalidInputProblem?.required).toContain("errors");
+    expect(schemasOf(doc).ForbiddenProblem?.required).not.toContain("scopes");
+  });
+
+  it("shares one component between the endpoints that declare an error", () => {
+    const doc = document([
+      identifiedOf(listUsers.withErrors(NotFoundError), "src/a.ts"),
+      identifiedOf(
+        apiary
+          .GET("/orgs", {}, z.array(User))
+          .handle(() => [])
+          .withErrors(NotFoundError, ConflictError),
+        "src/b.ts",
+      ),
+    ]);
+    expect(Object.keys(schemasOf(doc))).toEqual([
+      "ConflictProblem",
+      "InternalErrorProblem",
+      "NotFoundProblem",
+    ]);
+  });
+
+  it("rejects two errors of the build that share a code and differ", () => {
+    class Other extends apiary.error("not_found", 404, { title: "Nothing" }) {}
+    const error = thrown(
+      () =>
+        document([
+          identifiedOf(listUsers.withErrors(NotFoundError), "src/a.ts"),
+          identifiedOf(
+            apiary
+              .GET("/orgs", {}, z.array(User))
+              .handle(() => [])
+              .withErrors(Other),
+            "src/b.ts",
+          ),
+        ]),
+      InvalidSourceError,
+    );
+    expect(error.issues).toEqual([
+      'src/b.ts: the error "not_found" differs from another error of the API that becomes the component `NotFoundProblem` — an error has one definition',
+    ]);
+  });
+
+  it("rejects an error whose status is not from 400 to 599", () => {
+    class Fine extends apiary.error("fine", 200) {}
+    const error = thrown(
+      () => document([identifiedOf(listUsers.withErrors(Fine), "src/a.ts")]),
+      InvalidSourceError,
+    );
+    expect(error.issues).toEqual([
+      'src/a.ts: the error "fine" has the status 200, which is the success status of the endpoint',
+    ]);
+    class Odd extends apiary.error("odd", 302) {}
+    expect(
+      thrown(
+        () => document([identifiedOf(listUsers.withErrors(Odd), "src/a.ts")]),
+        InvalidSourceError,
+      ).issues,
+    ).toEqual([
+      'src/a.ts: the error "odd" has the status 302, which is not from 400 to 599',
+    ]);
+  });
+
+  it("rejects an extension with the name of a member of the problem", () => {
+    class Sly extends apiary.error("sly", 409, {
+      extensions: z.object({ status: z.number(), detail: z.string() }),
+    }) {}
+    expect(
+      thrown(
+        () => document([identifiedOf(listUsers.withErrors(Sly), "src/a.ts")]),
+        InvalidSourceError,
+      ).issues,
+    ).toEqual([
+      'src/a.ts: the extensions of the error "sly" cannot have the members `status`, `detail`',
+    ]);
+  });
+
+  it("rejects a member of withErrors that is no class of an error", () => {
+    const old = { 404: z.object({ message: z.string() }) };
+    expect(
+      thrown(
+        () =>
+          document([
+            identifiedOf(listUsers.withErrors(old as never), "src/a.ts"),
+          ]),
+        InvalidSourceError,
+      ).issues,
+    ).toEqual([
+      "src/a.ts: `withErrors` takes the classes that `apiary.error` makes, such as `withErrors(NotFoundError)`",
+    ]);
+  });
+
+  it("lists the scheme with no scope, and the 401, for an endpoint with withAuth", () => {
+    const doc = document(
+      [identifiedOf(listUsers.withAuth(), "src/a.ts")],
+      secured,
+    );
+    const op = operationOf(doc, "/users", "get");
+    expect(op.security).toEqual([{ bearer: [] }]);
+    expect(op.responses).toMatchObject({
+      401: problem("Unauthorized", "UnauthorizedProblem"),
+    });
+    expect(Object.keys(op.responses as object)).toEqual(["200", "401", "500"]);
+  });
+
+  it("lists no security for an endpoint that requires no caller", () => {
+    const doc = document([identifiedOf(listUsers, "src/a.ts")], secured);
+    expect(operationOf(doc, "/users", "get")).not.toHaveProperty("security");
+  });
+
+  it("lets a declared class take the place of the implicit forbidden", () => {
+    const doc = document(
+      [
+        identifiedOf(
+          listUsers.withScopes("x").withErrors(ForbiddenError),
+          "src/a.ts",
+        ),
+      ],
+      secured,
+    );
+    expect(
+      Object.keys(operationOf(doc, "/users", "get").responses as object),
+    ).toEqual(["200", "401", "403", "500"]);
   });
 
   it("copies the tags", () => {
@@ -449,7 +714,12 @@ describe("derive", () => {
     });
     expect(doc.servers).toEqual([{ url: "/api" }]);
     expect(doc.tags).toEqual([{ name: "users" }]);
-    expect(doc.components).toEqual({ schemas: { Empty: { type: "object" } } });
+    expect(doc.components).toEqual({
+      schemas: {
+        Empty: { type: "object" },
+        InternalErrorProblem: expect.any(Object),
+      },
+    });
     const op = operationOf(doc, "/users", "get");
     expect(op.summary).toBe("From the config");
     expect(op.operationId).toBe("getUsers");
@@ -469,7 +739,7 @@ describe("derive", () => {
             },
             User,
           )
-          .withErrors({ 400: Problem })
+          .withErrors(UserNotFound)
           .handle(() => ({ id: "", name: "" })),
         "src/a.ts",
       ),
@@ -563,5 +833,13 @@ describe("derive", () => {
       "src/a.ts",
       "src/c.ts",
     ]);
+  });
+});
+
+describe("componentOf", () => {
+  it("names the component of a code in Pascal case", () => {
+    expect(componentOf("user_not_found")).toBe("UserNotFoundProblem");
+    expect(componentOf("conflict")).toBe("ConflictProblem");
+    expect(componentOf("rate-limit.exceeded")).toBe("RateLimitExceededProblem");
   });
 });

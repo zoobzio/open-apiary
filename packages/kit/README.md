@@ -266,8 +266,22 @@ The build fails with `InvalidSourceError` when:
 - an operation id has a character other than a letter, a digit, `_`, or
   `-`, because the id names the route module;
 - two endpoints share an operation id, in any case of the letters;
-- an endpoint has scopes and the config has no `security`;
-- a validator has no JSON Schema form.
+- an endpoint requires a caller, with `withAuth` or with scopes, and the
+  config has no `security`;
+- a validator has no JSON Schema form;
+- a member of `withErrors` is no class of an error, or the status of one is
+  not from 400 to 599, or is the success status of the endpoint;
+- the extensions of an error have a member that the problem has already:
+  `type`, `title`, `status`, `detail`, `instance`, or `code`;
+- two errors of the API share a code and differ.
+
+The document lists the errors of each operation under `responses`, as
+`application/problem+json`: the classes of `withErrors`, a 400 for an
+endpoint with a validator, a 401 for one that requires a caller, a 403 for
+one with scopes, and a 500. The schema
+of each error is under `components.schemas`, named after its code:
+`user_not_found` is `UserNotFoundProblem`. Several errors of one status
+are a `oneOf`.
 
 The operation id is derived from the method and the route: `GET /users/{id}`
 is `getUsersById`. `withSpec({ operationId })` replaces it. The id is the

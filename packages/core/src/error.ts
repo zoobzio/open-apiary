@@ -1,6 +1,5 @@
-import type { Issue } from "./types";
-
-import { ApiaryError } from "@open-apiary/schema";
+import type { ApiaryError } from "@open-apiary/schema";
+import type { OutputIssue } from "./types";
 
 /**
  * Thrown by `invoke` when the endpoint has no handler. `apiary build` rejects
@@ -18,64 +17,58 @@ export class UnhandledEndpointError extends Error {
 }
 
 /**
- * Thrown by `invoke` when the caller lacks a scope of the endpoint. The
- * status is 403. `scopes` holds the scopes of the endpoint.
- */
-export class ForbiddenError extends ApiaryError {
-  readonly scopes: readonly string[];
-
-  constructor(scopes: readonly string[]) {
-    super(403, `the caller lacks a scope of: ${scopes.join(", ")}`, {
-      error: "forbidden",
-      scopes,
-    });
-    this.name = "ForbiddenError";
-    this.scopes = scopes;
-  }
-}
-
-/**
- * Thrown by `invoke` when a part of the input fails its validator. The status
- * is 400. `issues` holds every issue of every part. The body lists them.
- */
-export class InvalidInputError extends ApiaryError {
-  readonly issues: readonly Issue[];
-
-  constructor(issues: readonly Issue[]) {
-    super(400, `the input is invalid —\n${describe(issues)}`, {
-      error: "invalid_input",
-      issues,
-    });
-    this.name = "InvalidInputError";
-    this.issues = issues;
-  }
-}
-
-/**
  * Thrown by `invoke` when the value of the handler fails the output
- * validator. The status is 500. The body does not list the issues, since
- * they describe the API and not the request. `issues` holds them.
+ * validator. It is no `ApiaryError`: the fault is in the API and not in the
+ * request, so `respond` answers with a 500 that says nothing of it.
+ * `issues` holds what the validator found.
  */
-export class InvalidOutputError extends ApiaryError {
-  readonly issues: readonly Issue[];
+export class InvalidOutputError extends Error {
+  readonly issues: readonly OutputIssue[];
 
-  constructor(issues: readonly Issue[]) {
-    super(500, `the output is invalid —\n${describe(issues)}`, {
-      error: "invalid_output",
-    });
+  constructor(issues: readonly OutputIssue[]) {
+    super(
+      `the output is invalid —\n${issues.map((issue) => `  ${issue.pointer}: ${issue.detail}`).join("\n")}`,
+    );
     this.name = "InvalidOutputError";
     this.issues = issues;
   }
 }
 
-/** Formats issues as indented lines. */
-const describe = (issues: readonly Issue[]): string => {
-  return issues
-    .map(
-      (issue) => `  ${[issue.part, ...issue.path].join(".")}: ${issue.message}`,
-    )
-    .join("\n");
-};
+/**
+ * Reported by `respond` when a handler throws an `ApiaryError` that its
+ * endpoint does not declare. The answer of the call is a 500. `id` holds
+ * the operation id, and `cause` the error of the handler.
+ */
+export class UndeclaredError extends Error {
+  readonly id: string;
+
+  constructor(id: string, cause: ApiaryError) {
+    super(
+      `the endpoint "${id}" threw the error "${cause.code}" (${cause.status}), which it does not declare — add its class to .withErrors()`,
+      { cause },
+    );
+    this.name = "UndeclaredError";
+    this.id = id;
+  }
+}
+
+/**
+ * Reported by `respond` when the extensions of a thrown error fail the
+ * validator of its class. The answer of the call is a 500. `id` holds the
+ * operation id, and `cause` the error of the handler.
+ */
+export class InvalidExtensionsError extends Error {
+  readonly id: string;
+
+  constructor(id: string, cause: ApiaryError, reason: string) {
+    super(
+      `the endpoint "${id}" threw the error "${cause.code}" with extensions that its class rejects — ${reason}`,
+      { cause },
+    );
+    this.name = "InvalidExtensionsError";
+    this.id = id;
+  }
+}
 
 /**
  * Thrown by an {@link Apiary} service for an id that names no endpoint of

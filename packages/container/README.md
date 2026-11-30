@@ -95,8 +95,8 @@ later `provide` replaces an earlier one, and a `register` replaces both.
 | `CaptiveServiceError`      | A singleton resolves a scoped service.                   |
 | `DisposedError`            | `resolve` or `register` runs after a dispose.            |
 
-None is an `ApiaryError`, so `respond` lets each one reach the framework,
-which answers 500.
+None is an `ApiaryError`, so `respond` answers each one with a 500 and
+hands it to `onError`.
 
 ## The container alone
 

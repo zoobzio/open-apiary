@@ -213,6 +213,17 @@ describe("build", () => {
       { bearer: ["users:read"] },
     ]);
     expect(doc.paths["/users"].post.responses).toHaveProperty("201");
+    expect(Object.keys(doc.paths["/users/{id}"].get.responses)).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "500",
+    ]);
+    expect(Object.keys(doc.components.schemas)).toEqual(
+      expect.arrayContaining(["InternalErrorProblem", "NotFoundProblem"]),
+    );
   });
 
   it("writes a declaration for the bundle and for each route", async () => {

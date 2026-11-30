@@ -5,6 +5,7 @@ import type {
   BodyValidators,
   Definition,
   Endpoint,
+  ErrorSpec,
   Handler,
   Method,
   PathCheck,
@@ -18,6 +19,7 @@ import type { Contract } from "@open-apiary/container";
 import { contract } from "@open-apiary/container";
 
 import { DEFAULT_STATUS, DEFINITION } from "./constant";
+import { defineError } from "./error";
 
 /**
  * Makes an endpoint over a definition. Each method copies the definition with
@@ -29,29 +31,41 @@ const makeEndpoint = <
   I extends BodyValidators,
   O extends z.ZodType,
   H extends boolean,
+  A extends boolean,
 >(
-  definition: Definition<M, R, I, O, H>,
-): Endpoint<M, R, I, O, H> => {
-  const next = <N extends boolean>(
-    change: Partial<Definition<M, R, I, O, N>>,
-  ): Endpoint<M, R, I, O, N> =>
-    makeEndpoint<M, R, I, O, N>({
-      ...(definition as unknown as Definition<M, R, I, O, N>),
+  definition: Definition<M, R, I, O, H, A>,
+): Endpoint<M, R, I, O, H, A> => {
+  const next = <N extends boolean, B extends boolean>(
+    change: Partial<Definition<M, R, I, O, N, B>>,
+  ): Endpoint<M, R, I, O, N, B> =>
+    makeEndpoint<M, R, I, O, N, B>({
+      ...(definition as unknown as Definition<M, R, I, O, N, B>),
       ...change,
     });
 
   return {
     [DEFINITION]: definition,
-    handle: (handler: Handler<I, O>) => next<true>({ handler }),
+    handle: (handler: Handler<I, O, A>) => next<true, A>({ handler }),
+    withAuth: () => next<H, true>({ auth: true }),
     withScopes: (...scopes: string[]) =>
-      next<H>({ scopes: [...definition.scopes, ...scopes] }),
+      next<H, true>({ scopes: [...definition.scopes, ...scopes] }),
     withTags: (...tags: string[]) =>
-      next<H>({ tags: [...definition.tags, ...tags] }),
-    withStatus: (status: number) => next<H>({ status }),
-    withErrors: (errors: { [status: number]: z.ZodType }) =>
-      next<H>({ errors: { ...definition.errors, ...errors } }),
+      next<H, A>({ tags: [...definition.tags, ...tags] }),
+    withStatus: (status: number) => next<H, A>({ status }),
+    withErrors: (...errors: ErrorSpec[]) =>
+      next<H, A>({
+        errors: [
+          ...definition.errors.filter(
+            (kept) => !errors.some((error) => error.code === kept.code),
+          ),
+          ...errors.filter(
+            (error, at) =>
+              errors.findLastIndex((other) => other.code === error.code) === at,
+          ),
+        ],
+      }),
     withSpec: (spec: Spec) =>
-      next<H>({ spec: { ...definition.spec, ...spec } }),
+      next<H, A>({ spec: { ...definition.spec, ...spec } }),
   };
 };
 
@@ -70,14 +84,15 @@ const define =
     route: R,
     input: I,
     output: O,
-  ): Endpoint<M, R, I, O, false> =>
-    makeEndpoint<M, R, I, O, false>({
+  ): Endpoint<M, R, I, O, false, false> =>
+    makeEndpoint<M, R, I, O, false, false>({
       method,
       route,
       input,
       output,
       status: DEFAULT_STATUS[method],
-      errors: {},
+      errors: [],
+      auth: false,
       scopes: [],
       tags: [],
       spec: {},
@@ -105,6 +120,13 @@ const define =
  * ```ts
  * export const ClockContract = apiary.contract<Clock>("clock");
  * ```
+ *
+ * `error` makes the class of an error that an endpoint declares with
+ * `withErrors` and that a handler throws.
+ *
+ * ```ts
+ * export class UserNotFound extends apiary.error("user_not_found", 404) {}
+ * ```
  */
 export const apiary = {
   GET: define("GET"),
@@ -113,6 +135,7 @@ export const apiary = {
   PATCH: define("PATCH"),
   DELETE: define("DELETE"),
   contract,
+  error: defineError,
 };
 
 /** Whether a value is an endpoint: an object with a definition under {@link DEFINITION}. */

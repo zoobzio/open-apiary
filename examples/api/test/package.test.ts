@@ -14,6 +14,7 @@ import type {
 import {
   ApiaryError,
   ForbiddenError,
+  UnauthorizedError,
   UnregisteredServiceError,
   invoke as call,
   isEndpoint,
@@ -44,6 +45,7 @@ const IDS = [
   "deleteUsersById",
   "getAudit",
   "getHealth",
+  "getMe",
   "getTime",
   "getUsers",
   "getUsersById",
@@ -78,7 +80,7 @@ class FakeAudit implements AuditService {
   static readonly scoped = true;
   constructor(private readonly ctx: Context) {}
   note(action: string): void {
-    notes.push(`${String(this.ctx.caller.subject)}: ${action}`);
+    notes.push(`${String(this.ctx.caller?.subject)}: ${action}`);
   }
 }
 
@@ -133,7 +135,7 @@ describe("the built package", () => {
     expect(
       Object.values(endpoints).map(({ load: _load, ...data }) => data),
     ).toEqual(manifest.endpoints);
-    expect(manifest.endpoints[5]).toEqual({
+    expect(manifest.endpoints[6]).toEqual({
       id: "getUsersById",
       method: "GET",
       route: "/users/{id}",
@@ -287,6 +289,7 @@ describe("the OpenAPI document", () => {
     expect(Object.keys(document.paths).sort()).toEqual([
       "/audit",
       "/health",
+      "/me",
       "/time",
       "/users",
       "/users/{id}",
@@ -302,18 +305,42 @@ describe("the OpenAPI document", () => {
       string,
       Record<string, unknown>
     >;
-    expect(Object.keys(responses).sort()).toEqual(["204", "404"]);
+    expect(Object.keys(responses).sort()).toEqual([
+      "204",
+      "400",
+      "401",
+      "403",
+      "404",
+      "500",
+    ]);
     expect(responses["204"]).toEqual({ description: "No Content" });
-    expect(responses["404"]).toMatchObject({
+    expect(responses["404"]).toEqual({
+      description: "Not Found",
       content: {
-        "application/json": {
-          schema: {
-            type: "object",
-            required: ["error", "message"],
-          },
+        "application/problem+json": {
+          schema: { $ref: "#/components/schemas/UserNotFoundProblem" },
         },
       },
     });
+    expect(document.components.schemas.UserNotFoundProblem).toMatchObject({
+      type: "object",
+      properties: {
+        status: { const: 404 },
+        code: { const: "user_not_found" },
+        id: { type: "string", format: "uuid" },
+      },
+      required: ["type", "title", "status", "code", "id"],
+    });
+  });
+
+  it("lists the scheme with no scope for the endpoint that only requires a caller", () => {
+    expect(operation("getMe").security).toEqual([{ bearer: [] }]);
+    expect(Object.keys(operation("getMe").responses as object)).toEqual([
+      "200",
+      "401",
+      "500",
+    ]);
+    expect(operation("getHealth")).not.toHaveProperty("security");
   });
 
   it("requires the body of the create", () => {
@@ -422,7 +449,7 @@ describe("the routes", () => {
       invoke(await route("getUsers"), { query: { limit: "0" } }, reader),
     ).rejects.toMatchObject({
       status: 400,
-      body: { error: "invalid_input" },
+      code: "invalid_input",
     });
   });
 
@@ -444,11 +471,22 @@ describe("the routes", () => {
     await expect(call).rejects.toThrow(ApiaryError);
     await expect(call).rejects.toMatchObject({
       status: 404,
-      body: { error: "not_found", message: `no user with id ${userId}` },
+      code: "user_not_found",
+      detail: `no user with id ${userId}`,
+      extensions: { id: userId },
     });
     await expect(
       invoke(await route("deleteUsersById"), { path: { id: userId } }, writer),
-    ).rejects.toMatchObject({ status: 404, body: { error: "not_found" } });
+    ).rejects.toMatchObject({ status: 404, code: "user_not_found" });
+  });
+
+  it("says who calls, and refuses a request with no caller", async () => {
+    const me = await route("getMe");
+    await expect(invoke(me, {}, reader)).resolves.toEqual({
+      status: 200,
+      body: { subject: "reader", scopes: ["users:read"] },
+    });
+    await expect(invoke(me, {}, undefined)).rejects.toThrow(UnauthorizedError);
   });
 
   it("refuses a caller without the scope", async () => {
@@ -470,7 +508,8 @@ describe("the routes", () => {
       ),
     ).rejects.toMatchObject({
       status: 403,
-      body: { error: "forbidden", scopes: ["users:read"] },
+      code: "forbidden",
+      extensions: { scopes: ["users:read"] },
     });
   });
 });

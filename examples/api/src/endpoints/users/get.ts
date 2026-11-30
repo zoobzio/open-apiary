@@ -1,8 +1,9 @@
-import { apiary, ApiaryError } from "open-apiary";
+import { apiary } from "open-apiary";
 import { z } from "zod";
 
 import { UsersContract } from "../../contracts/users";
-import { Problem, User } from "../../schemas";
+import { UserNotFound } from "../../errors";
+import { User } from "../../schemas";
 
 /** Returns one user. A missing user is a 404. */
 export default apiary
@@ -10,14 +11,14 @@ export default apiary
   .handle((ctx, input) => {
     const user = ctx.resolve(UsersContract).find(input.path.id);
     if (user === undefined) {
-      throw new ApiaryError(404, "no such user", {
-        error: "not_found",
-        message: `no user with id ${input.path.id}`,
-      });
+      throw new UserNotFound(
+        { id: input.path.id },
+        `no user with id ${input.path.id}`,
+      );
     }
     return user;
   })
-  .withErrors({ 404: Problem })
+  .withErrors(UserNotFound)
   .withScopes("users:read")
   .withTags("users")
   .withSpec({ summary: "Get a user" });

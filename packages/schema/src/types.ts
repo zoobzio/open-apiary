@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { Contract, Resolver, ServiceClass } from "@open-apiary/container";
 import type { DEFINITION, METHODS } from "./constant";
+import type { ApiaryError } from "./error";
 
 /** An HTTP method that `apiary` defines. */
 export type Method = (typeof METHODS)[number];
@@ -65,9 +66,22 @@ export type InputOf<I> = {
 export type OutputOf<O extends z.ZodType> = z.input<O> | Promise<z.input<O>>;
 
 /**
- * The caller of an endpoint. The framework builds it from the request, for
- * example from a bearer token. `scopes` is what the core checks against the
- * scopes of the endpoint. The other members are for the handler.
+ * The caller of an endpoint: who a request is from, once the server knows.
+ * The framework builds it from the request, for example from a bearer
+ * token. A request with no caller is `undefined`, not a caller with no
+ * scopes. `scopes` is what the core checks against the scopes of the
+ * endpoint.
+ *
+ * An API declares the other members once, and every handler reads them
+ * typed:
+ *
+ * ```ts
+ * declare module "open-apiary" {
+ *   interface Caller {
+ *     userId: string;
+ *   }
+ * }
+ * ```
  */
 export interface Caller {
   readonly scopes: readonly string[];
@@ -82,24 +96,41 @@ export interface Operation {
 }
 
 /**
- * The context of one call of a handler. `caller` is who calls. `endpoint`
- * names the endpoint. `resolve` returns the service of a contract, from the
- * classes of the API and its presets, and throws when the contract has none.
- * A scoped service is built once for the call, and takes this context in its
- * constructor.
+ * The context of one call of a handler. `caller` is who calls, or
+ * `undefined` for a request with no caller. `endpoint` names the endpoint.
+ * `resolve` returns the service of a contract, from the classes of the API
+ * and its presets, and throws when the contract has none. A scoped service
+ * is built once for the call, and takes this context in its constructor.
  *
  * ```ts
  * .handle((ctx, input) => ctx.resolve(Users).find(input.path.id))
  * ```
  */
 export interface Context extends Resolver {
-  readonly caller: Caller;
+  readonly caller: Caller | undefined;
   readonly endpoint: Operation;
 }
 
-/** The handler of an endpoint, typed by its validators. */
-export type Handler<I, O extends z.ZodType> = (
-  ctx: Context,
+/**
+ * The context of a call of an endpoint that requires a caller: one with
+ * `withAuth` or `withScopes`. The core answers with a 401 before the
+ * handler when the request has none, so `caller` is always there.
+ */
+export interface AuthContext extends Context {
+  readonly caller: Caller;
+}
+
+/** The context of a handler: with a caller when the endpoint requires one. */
+export type ContextOf<A extends boolean> = A extends true
+  ? AuthContext
+  : Context;
+
+/**
+ * The handler of an endpoint, typed by its validators and by whether the
+ * endpoint requires a caller.
+ */
+export type Handler<I, O extends z.ZodType, A extends boolean = false> = (
+  ctx: ContextOf<A>,
   input: InputOf<I>,
 ) => OutputOf<O>;
 
@@ -107,8 +138,83 @@ export type Handler<I, O extends z.ZodType> = (
  * The handler of an endpoint with its validators erased. The core and the kit
  * hold handlers of every shape under this type.
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- the erased form takes any input
-export type AnyHandler = (ctx: Context, input: any) => unknown;
+// oxlint-disable-next-line typescript/no-explicit-any -- the erased form takes any context and any input
+export type AnyHandler = (ctx: any, input: any) => unknown;
+
+/**
+ * What the class of an error says of it. {@link ErrorClass} holds each
+ * member as a static, so the kit documents an error and the core matches
+ * one with no instance of it.
+ */
+export interface ErrorSpec {
+  /** The name of the error, unique in an API. */
+  readonly code: string;
+
+  /** The HTTP status of the response. */
+  readonly status: number;
+
+  /** The summary of the error. The default is the reason phrase of the status. */
+  readonly title: string;
+
+  /** The URI reference of the problem type. The default is `about:blank`. */
+  readonly type: string;
+
+  /** The validator of the members that the error adds to the problem. */
+  readonly extensions: z.ZodObject | undefined;
+}
+
+/** The options of `defineError`. */
+export interface ErrorOptions<X extends z.ZodObject | undefined = undefined> {
+  /** The summary of the error. The default is the reason phrase of the status. */
+  title?: string;
+
+  /**
+   * The URI reference of the problem type, for an API that documents each
+   * one at a URI. The default is `about:blank`.
+   */
+  type?: string;
+
+  /**
+   * The validator of the members that the error adds to the problem. A
+   * member cannot have the name of one that RFC 9457 defines, or `code`.
+   */
+  extensions?: X;
+}
+
+/**
+ * The arguments of the constructor of an error. A class with no extensions
+ * takes the detail. A class with extensions takes them first, and they are
+ * optional when every member of them is.
+ */
+export type ErrorArgs<X extends z.ZodObject | undefined> = X extends z.ZodObject
+  ? Record<never, never> extends z.input<X>
+    ? [extensions?: z.input<X>, detail?: string]
+    : [extensions: z.input<X>, detail?: string]
+  : [detail?: string];
+
+/** The class of an error: what `defineError` returns. */
+export type ErrorClass<
+  C extends string = string,
+  X extends z.ZodObject | undefined = z.ZodObject | undefined,
+> = ErrorSpec & {
+  readonly code: C;
+  readonly extensions: X;
+  new (...args: ErrorArgs<X>): ApiaryError;
+};
+
+/**
+ * A problem details object, as RFC 9457 defines it: the body of an error
+ * response. `code` and every other member are extensions.
+ */
+export interface Problem {
+  readonly type: string;
+  readonly title: string;
+  readonly status: number;
+  readonly detail?: string;
+  readonly instance?: string;
+  readonly code: string;
+  readonly [extension: string]: unknown;
+}
 
 /**
  * An extension of the OpenAPI operation. The kit merges it over the operation
@@ -134,17 +240,19 @@ export interface Definition<
   I extends BodyValidators = BodyValidators,
   O extends z.ZodType = z.ZodType,
   H extends boolean = boolean,
+  A extends boolean = boolean,
 > {
   readonly method: M;
   readonly route: R;
   readonly input: I;
   readonly output: O;
   readonly status: number;
-  readonly errors: { readonly [status: number]: z.ZodType };
+  readonly errors: readonly ErrorSpec[];
+  readonly auth: boolean;
   readonly scopes: readonly string[];
   readonly tags: readonly string[];
   readonly spec: Spec;
-  readonly handler: H extends true ? Handler<I, O> : undefined;
+  readonly handler: H extends true ? Handler<I, O, A> : undefined;
 }
 
 /**
@@ -152,6 +260,10 @@ export interface Definition<
  * endpoint and leaves this one as it is. `handle` sets the handler. The
  * other methods set metadata, before or after `handle`. The definition is
  * under {@link DEFINITION}.
+ *
+ * `withAuth` and `withScopes` make the endpoint require a caller. A handler
+ * that `handle` takes after one of them gets a context whose `caller` is
+ * always there.
  */
 export interface Endpoint<
   M extends Method = Method,
@@ -159,26 +271,42 @@ export interface Endpoint<
   I extends BodyValidators = BodyValidators,
   O extends z.ZodType = z.ZodType,
   H extends boolean = boolean,
+  A extends boolean = boolean,
 > {
-  readonly [DEFINITION]: Definition<M, R, I, O, H>;
+  readonly [DEFINITION]: Definition<M, R, I, O, H, A>;
 
   /** Sets the handler. The handler returns a value that `output` accepts. */
-  handle(handler: Handler<I, O>): Endpoint<M, R, I, O, true>;
+  handle(handler: Handler<I, O, A>): Endpoint<M, R, I, O, true, A>;
 
-  /** Sets the scopes that a caller needs. The kit lists them under `security`. */
-  withScopes(...scopes: string[]): Endpoint<M, R, I, O, H>;
+  /**
+   * Requires a caller, with no scope. The core answers with a 401 for a
+   * request with none. The kit lists the scheme under `security`.
+   */
+  withAuth(): Endpoint<M, R, I, O, H, true>;
+
+  /**
+   * Sets the scopes that a caller needs, and so requires a caller. The core
+   * answers with a 401 for a request with none, and with a 403 for a caller
+   * without the scopes. The kit lists them under `security`.
+   */
+  withScopes(...scopes: string[]): Endpoint<M, R, I, O, H, true>;
 
   /** Sets the OpenAPI tags. */
-  withTags(...tags: string[]): Endpoint<M, R, I, O, H>;
+  withTags(...tags: string[]): Endpoint<M, R, I, O, H, A>;
 
   /** Sets the success status. The default is 200, and 201 for `POST`. */
-  withStatus(status: number): Endpoint<M, R, I, O, H>;
+  withStatus(status: number): Endpoint<M, R, I, O, H, A>;
 
-  /** Declares the error bodies by status. The kit lists each one under `responses`. */
-  withErrors(errors: { [status: number]: z.ZodType }): Endpoint<M, R, I, O, H>;
+  /**
+   * Declares the errors that the endpoint may answer with: the classes that
+   * `apiary.error` makes. The kit lists each one under `responses`. The core
+   * answers with a 500 for an error that is not among them. A class takes
+   * the place of an earlier one with its code.
+   */
+  withErrors(...errors: ErrorSpec[]): Endpoint<M, R, I, O, H, A>;
 
   /** Extends the OpenAPI operation. */
-  withSpec(spec: Spec): Endpoint<M, R, I, O, H>;
+  withSpec(spec: Spec): Endpoint<M, R, I, O, H, A>;
 }
 
 /** A definition with its validators erased. The core and the kit read this form. */
@@ -188,7 +316,8 @@ export interface AnyDefinition {
   readonly input: BodyValidators;
   readonly output: z.ZodType;
   readonly status: number;
-  readonly errors: { readonly [status: number]: z.ZodType };
+  readonly errors: readonly ErrorSpec[];
+  readonly auth: boolean;
   readonly scopes: readonly string[];
   readonly tags: readonly string[];
   readonly spec: Spec;

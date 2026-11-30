@@ -19,7 +19,7 @@ export const BASE = "/api";
  * and of its presets, and the bundle carries them: the user directory, the
  * audit trail, and the clock of the preset.
  */
-export const apiary = makeApiary(bundle, { document });
+export const apiary = makeApiary(bundle, { document, challenge: "Bearer" });
 
 /**
  * Makes the app. The API package is the whole of the API: this file only

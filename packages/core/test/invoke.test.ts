@@ -1,14 +1,15 @@
-import { ApiaryError, apiary } from "@open-apiary/schema";
+import {
+  ApiaryError,
+  ForbiddenError,
+  InvalidInputError,
+  UnauthorizedError,
+  apiary,
+} from "@open-apiary/schema";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
-import {
-  ForbiddenError,
-  InvalidInputError,
-  InvalidOutputError,
-  UnhandledEndpointError,
-} from "../src/error";
-import { invoke, parseInput } from "../src/invoke";
+import { InvalidOutputError, UnhandledEndpointError } from "../src/error";
+import { invoke, parseInput, pointerOf } from "../src/invoke";
 import {
   User,
   anonymous,
@@ -114,6 +115,51 @@ describe("invoke", () => {
   });
 });
 
+describe("invoke callers", () => {
+  const me = apiary
+    .GET("/me", {}, z.string())
+    .withAuth()
+    .handle((ctx) => {
+      expectTypeOf(ctx.caller.scopes).toEqualTypeOf<readonly string[]>();
+      return String(ctx.caller.subject);
+    });
+
+  it("refuses a request with no caller on an endpoint that requires one, with a 401", async () => {
+    const error = await rejection(invoke(me, {}, undefined));
+    expect(error).toBeInstanceOf(UnauthorizedError);
+    expect((error as UnauthorizedError).status).toBe(401);
+    expect((error as UnauthorizedError).detail).toBe(
+      "the request has no caller",
+    );
+  });
+
+  it("runs the handler for a caller with no scopes", async () => {
+    await expect(
+      invoke(me, {}, { scopes: [], subject: "ada" }),
+    ).resolves.toEqual({ status: 200, body: "ada" });
+  });
+
+  it("refuses a request with no caller on an endpoint with scopes, with a 401", async () => {
+    const authorize = vi.fn(() => true);
+    await expect(
+      invoke(getUser, { path: { id: "42" } }, undefined, { authorize }),
+    ).rejects.toThrow(UnauthorizedError);
+    // The function decides for a caller, and a request with none has none.
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it("checks the caller before it parses the input", async () => {
+    await expect(invoke(getUser, { path: {} }, undefined)).rejects.toThrow(
+      UnauthorizedError,
+    );
+  });
+
+  it("runs an endpoint that requires no caller with none", async () => {
+    const result = await invoke(whoami, {}, undefined);
+    expect(result.body.scopes).toEqual([]);
+  });
+});
+
 describe("invoke scopes", () => {
   it("refuses a caller without the scope, with a 403", async () => {
     const error = await rejection(
@@ -121,11 +167,13 @@ describe("invoke scopes", () => {
     );
     expect(error).toBeInstanceOf(ForbiddenError);
     expect((error as ForbiddenError).status).toBe(403);
-    expect((error as ForbiddenError).scopes).toEqual(["users:read"]);
-    expect((error as ForbiddenError).body).toEqual({
-      error: "forbidden",
+    expect((error as ForbiddenError).code).toBe("forbidden");
+    expect((error as ForbiddenError).extensions).toEqual({
       scopes: ["users:read"],
     });
+    expect((error as ForbiddenError).detail).toBe(
+      "the caller lacks a scope of: users:read",
+    );
   });
 
   it("requires every scope of the endpoint", async () => {
@@ -182,9 +230,11 @@ describe("invoke failures", () => {
     expect(error).toBeInstanceOf(InvalidInputError);
     const invalid = error as InvalidInputError;
     expect(invalid.status).toBe(400);
-    expect(invalid.issues).toHaveLength(1);
-    expect(invalid.issues[0]).toMatchObject({ part: "path", path: ["id"] });
-    expect(invalid.body).toMatchObject({ error: "invalid_input" });
+    expect(invalid.code).toBe("invalid_input");
+    expect(invalid.extensions.errors).toEqual([
+      { in: "path", pointer: "#/id", detail: expect.any(String) },
+    ]);
+    expect(invalid.message).toContain("path #/id: ");
   });
 
   it("lists the issues of every part", async () => {
@@ -195,20 +245,38 @@ describe("invoke failures", () => {
         { scopes: ["users:read", "users:write"] },
       ),
     );
-    const parts = (error as InvalidInputError).issues.map((i) => i.part);
-    expect(parts.sort()).toEqual(["body", "query"]);
+    const errors = (error as InvalidInputError).extensions.errors as {
+      in: string;
+      pointer: string;
+    }[];
+    expect(
+      errors.map((issue) => `${issue.in} ${issue.pointer}`).sort(),
+    ).toEqual(["body #/name", "query #/limit"]);
   });
 
-  it("rejects an invalid output with a 500 that hides the issues", async () => {
+  it("names the headers part as OpenAPI does", async () => {
+    const strict = apiary
+      .GET("/strict", { headers: z.object({ "x-trace": z.string() }) }, User)
+      .handle(() => ({ id: "1", name: "Ada" }));
+    const error = await rejection(invoke(strict, {}, anonymous));
+    expect((error as InvalidInputError).extensions.errors).toEqual([
+      { in: "header", pointer: "#/x-trace", detail: expect.any(String) },
+    ]);
+  });
+
+  it("rejects an invalid output with an error that is no ApiaryError", async () => {
     const broken = apiary
       .GET("/broken", {}, User)
       .handle(() => ({ id: 1 }) as never);
     const error = await rejection(invoke(broken, {}, anonymous));
     expect(error).toBeInstanceOf(InvalidOutputError);
     const invalid = error as InvalidOutputError;
-    expect(invalid.status).toBe(500);
-    expect(invalid.body).toEqual({ error: "invalid_output" });
-    expect(invalid.issues.every((issue) => issue.part === "output")).toBe(true);
+    expect(invalid).not.toBeInstanceOf(ApiaryError);
+    expect(invalid.issues).toEqual([
+      { pointer: "#/id", detail: expect.any(String) },
+      { pointer: "#/name", detail: expect.any(String) },
+    ]);
+    expect(invalid.message).toContain("#/id: ");
   });
 
   it("rejects an endpoint with no handler", async () => {
@@ -224,7 +292,8 @@ describe("invoke failures", () => {
     );
     expect(error).toBeInstanceOf(ApiaryError);
     expect((error as ApiaryError).status).toBe(404);
-    expect((error as ApiaryError).body).toEqual({ code: "not_found" });
+    expect((error as ApiaryError).code).toBe("user_not_found");
+    expect((error as ApiaryError).extensions).toEqual({ id: "missing" });
   });
 
   it("lets any other error of the handler through as it is", async () => {
@@ -251,5 +320,17 @@ describe("parseInput", () => {
     expect(() => parseInput({ body: z.string() }, {})).toThrow(
       InvalidInputError,
     );
+  });
+});
+
+describe("pointerOf", () => {
+  it("makes the JSON Pointer of a path, as a URI fragment", () => {
+    expect(pointerOf([])).toBe("#");
+    expect(pointerOf(["address", "zip"])).toBe("#/address/zip");
+    expect(pointerOf(["items", 0, "id"])).toBe("#/items/0/id");
+  });
+
+  it("escapes a key, as RFC 6901 says", () => {
+    expect(pointerOf(["a/b", "c~d", "e f"])).toBe("#/a~1b/c~0d/e%20f");
   });
 });

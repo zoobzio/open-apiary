@@ -32,7 +32,13 @@ The example knows three tokens: `reader-token` has `users:read`,
 ```sh
 curl localhost:3000/api/health
 
-curl localhost:3000/api/users                    # 403: no token
+curl localhost:3000/api/users                    # 401: no token
+
+curl localhost:3000/api/me \
+  -H 'authorization: Bearer auditor-token'       # 200: any caller
+
+curl localhost:3000/api/users \
+  -H 'authorization: Bearer auditor-token'       # 403: no users:read
 
 curl -X POST localhost:3000/api/users \
   -H 'authorization: Bearer writer-token' \

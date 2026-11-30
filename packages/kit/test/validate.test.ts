@@ -410,6 +410,17 @@ describe("validateSource", () => {
     ]);
   });
 
+  it("rejects withAuth when the config sets no security scheme", () => {
+    const found = foundOf([endpointOf(listUsers.withAuth(), "src/a.ts")]);
+    const error = thrown(
+      () => validateSource(found, CONFIG, "/project"),
+      InvalidSourceError,
+    );
+    expect(error.issues).toEqual([
+      "src/a.ts: the endpoint requires a caller, but the config sets no `security` scheme",
+    ]);
+  });
+
   it("rejects scopes when the config sets no security scheme", () => {
     const found = foundOf([
       endpointOf(listUsers.withScopes("users:read"), "src/a.ts"),

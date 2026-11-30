@@ -42,11 +42,43 @@ describe("the h3 example", () => {
     expect(Number.isNaN(Date.parse(health.time))).toBe(false);
   });
 
-  it("refuses a request with no token on an endpoint with scopes", async () => {
-    const res = await send("/api/users");
-    expect(res.status).toBe(403);
+  it("answers 401, with a challenge, for a request with no token on an endpoint that requires a caller", async () => {
+    for (const path of ["/api/users", "/api/me"]) {
+      const res = await send(path);
+      expect(res.status).toBe(401);
+      expect(res.headers.get("content-type")).toBe("application/problem+json");
+      expect(res.headers.get("www-authenticate")).toBe("Bearer");
+      expect(await res.json()).toEqual({
+        type: "about:blank",
+        title: "Unauthorized",
+        status: 401,
+        detail: "the request has no caller",
+        code: "unauthorized",
+      });
+    }
+    const unknown = await send("/api/me", { token: "no-such-token" });
+    expect(unknown.status).toBe(401);
+  });
+
+  it("says who calls on an endpoint that requires a caller and no scope", async () => {
+    const res = await send("/api/me", { token: "auditor-token" });
+    expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      error: "forbidden",
+      subject: "auditor",
+      scopes: ["audit:read"],
+    });
+  });
+
+  it("refuses a caller without the scope of the endpoint", async () => {
+    const res = await send("/api/users", { token: "auditor-token" });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    expect(await res.json()).toEqual({
+      type: "about:blank",
+      title: "Forbidden",
+      status: 403,
+      detail: "the caller lacks a scope of: users:read",
+      code: "forbidden",
       scopes: ["users:read"],
     });
   });
@@ -79,7 +111,7 @@ describe("the h3 example", () => {
       body: { name: "Ada", email: "not-an-email" },
     });
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe("invalid_input");
+    expect((await res.json()).code).toBe("invalid_input");
   });
 
   it("finds the user through another route", async () => {
@@ -99,7 +131,14 @@ describe("the h3 example", () => {
     expect(gone.status).toBe(204);
     const res = await send(`/api/users/${id}`, { token: "reader-token" });
     expect(res.status).toBe(404);
-    expect((await res.json()).error).toBe("not_found");
+    expect(await res.json()).toEqual({
+      type: "about:blank",
+      title: "Not Found",
+      status: 404,
+      detail: `no user with id ${id}`,
+      code: "user_not_found",
+      id,
+    });
   });
 
   it("writes the notes of each request to the trail when the request ends", async () => {
