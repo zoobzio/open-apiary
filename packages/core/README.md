@@ -112,6 +112,16 @@ contract, at compile time. `ctx.resolve` throws `UnregisteredServiceError`
 for a contract with no class. The error is not an `ApiaryError`, so it
 reaches the framework, which answers 500.
 
+An API can ship the class of a contract itself. The bundle then holds it,
+with the classes of the presets of the API, and `makeApiary` provides each
+one to the container. The server registers a class only for a contract that
+the bundle leaves open, or to replace one:
+
+```ts
+// The API, in the file that the `services` of its config names.
+export default apiary.services().provide(Clock, SystemClock);
+```
+
 A class is a singleton unless it has `static readonly scoped = true`. A
 singleton is built at the first resolve and kept until `dispose()`. A scoped
 service is built once for each call that resolves it, takes the context of

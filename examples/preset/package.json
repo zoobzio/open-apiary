@@ -1,0 +1,49 @@
+{
+  "name": "@open-apiary/example-preset",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./.dist/index.mjs",
+  "types": "./.dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./.dist/index.d.mts",
+      "import": "./.dist/index.mjs"
+    },
+    "./routes/*": {
+      "types": "./.dist/routes/*.d.mts",
+      "import": "./.dist/routes/*.mjs"
+    },
+    "./contracts": {
+      "types": "./.dist/contracts.d.mts",
+      "import": "./.dist/contracts.mjs"
+    },
+    "./services": {
+      "types": "./.dist/services.d.mts",
+      "import": "./.dist/services.mjs"
+    },
+    "./manifest.json": "./.dist/manifest.json",
+    "./openapi.json": "./.dist/openapi.json",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "apiary build",
+    "stub": "apiary build",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "open-apiary": "workspace:*",
+    "zod": "catalog:peers"
+  },
+  "devDependencies": {
+    "@open-apiary/kit": "workspace:*",
+    "@open-apiary/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "open-apiary": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "zod": "catalog:"
+  }
+}

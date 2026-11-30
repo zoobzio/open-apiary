@@ -1,13 +1,12 @@
 import type { z } from "zod";
 import type { Identified, KitConfig } from "./types";
 
-import { relative } from "node:path";
-
 import { z as zod } from "zod";
 
 import { OPENAPI_VERSION, REASONS } from "./constant";
 import { InvalidSourceError } from "./error";
 import { merge, record } from "./util";
+import { whereOf } from "./validate";
 
 /** The location of a parameter in a request. */
 type Location = "path" | "query" | "header";
@@ -141,7 +140,7 @@ export const derive = (
       item[method.toLowerCase()] = operation(endpoint, config.security);
     } catch (error) {
       issues.push(
-        `${relative(root, endpoint.file)}: ${error instanceof Error ? error.message : String(error)}`,
+        `${whereOf(endpoint, root)}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

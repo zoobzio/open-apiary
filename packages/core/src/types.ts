@@ -163,7 +163,10 @@ export interface Apiary<B extends Bundle = Bundle> {
    *   .register(Audit, RequestAudit);
    * ```
    *
-   * @throws DuplicateServiceError when the contract has a class already.
+   * A class that the bundle ships under the contract gives way to it.
+   *
+   * @throws DuplicateServiceError when the contract has a registered class
+   * already, or when a call built its singleton already.
    */
   register: <T>(
     contract: Contract<T>,

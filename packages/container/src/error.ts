@@ -13,8 +13,9 @@ export class UnregisteredServiceError extends Error {
 }
 
 /**
- * Thrown by `register` for a contract that has a class already. `key` holds
- * the key of the contract.
+ * Thrown by `register` for a contract that has a registered class already,
+ * and by `register` and `provide` for a contract whose singleton a resolve
+ * built already. `key` holds the key of the contract.
  */
 export class DuplicateServiceError extends Error {
   readonly key: string;

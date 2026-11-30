@@ -104,9 +104,11 @@ export const routesOf = (
  * package. Each import is dynamic and names one route module, so Nitro
  * makes a chunk for each endpoint, and the service loads a chunk at the
  * first request to its route. The module does not import the entry of the
- * package. With a services file, the module imports its default export and
- * calls it with the service, so the classes are registered before the first
- * call.
+ * package. When the manifest lists services, the module imports the
+ * services module of the package and hands it over in the bundle, so the
+ * service holds the classes that the package and its presets ship. With a
+ * services file, the module imports its default export and calls it with
+ * the service, so the classes are registered before the first call.
  *
  * @param manifest - The manifest of the package.
  * @param pkg - The name of the package.
@@ -124,6 +126,9 @@ export const engineSource = (
     ...(services === undefined
       ? []
       : [`import services from ${JSON.stringify(services)};`]),
+    ...(manifest.services === undefined
+      ? []
+      : [`import shipped from ${JSON.stringify(`${pkg}/services`)};`]),
     "",
     "export const apiary = makeApiary({",
     "  endpoints: {",
@@ -140,7 +145,11 @@ export const engineSource = (
     );
     lines.push("    },");
   }
-  lines.push("  },", "});", "");
+  lines.push("  },");
+  if (manifest.services !== undefined) {
+    lines.push("  services: shipped,");
+  }
+  lines.push("});", "");
   if (services !== undefined) {
     lines.push("services(apiary);", "");
   }

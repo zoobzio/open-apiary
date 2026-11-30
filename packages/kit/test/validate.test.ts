@@ -23,17 +23,66 @@ describe("validateConfig", () => {
     expect(validateConfig({ source: "./src" }, PROJECT)).toEqual({
       source: join(PROJECT, "src"),
       outDir: ".dist",
+      presets: [],
     });
   });
 
   it("normalizes the output directory relative to the root", () => {
     expect(
       validateConfig({ source: "src", outDir: "./out/" }, PROJECT),
-    ).toEqual({ source: join(PROJECT, "src"), outDir: "out" });
+    ).toEqual({ source: join(PROJECT, "src"), outDir: "out", presets: [] });
     expect(
       validateConfig({ source: "src", outDir: "a/../build/api" }, PROJECT)
         .outDir,
     ).toBe(join("build", "api"));
+  });
+
+  it("takes presets with no source, and resolves a services file", () => {
+    expect(
+      validateConfig(
+        { presets: ["@acme/a", "@acme/b"], services: "./src/config.ts" },
+        PROJECT,
+      ),
+    ).toEqual({
+      outDir: ".dist",
+      services: join(PROJECT, "src", "config.ts"),
+      presets: ["@acme/a", "@acme/b"],
+    });
+  });
+
+  it("rejects a config with no source and no preset", () => {
+    for (const config of [{}, { presets: [] }]) {
+      expect(
+        thrown(() => validateConfig(config, PROJECT), InvalidConfigError)
+          .issues,
+      ).toEqual(["the config needs a `source`, `presets`, or both"]);
+    }
+  });
+
+  it("rejects presets that are not package names, a preset listed twice, and a missing services file", () => {
+    expect(
+      thrown(
+        () =>
+          validateConfig(
+            { source: "./src", presets: [""], services: "./absent.ts" },
+            PROJECT,
+          ),
+        InvalidConfigError,
+      ).issues,
+    ).toEqual([
+      "`presets` must be a list of package names",
+      `\`services\` is not a file: ${join(PROJECT, "absent.ts")}`,
+    ]);
+    expect(
+      thrown(
+        () =>
+          validateConfig(
+            { source: "./src", presets: ["@acme/a", "@acme/a"] },
+            PROJECT,
+          ),
+        InvalidConfigError,
+      ).issues,
+    ).toEqual(['`presets` lists "@acme/a" twice']);
   });
 
   it("accepts a security scheme that the components declare", () => {

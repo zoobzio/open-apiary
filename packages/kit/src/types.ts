@@ -1,4 +1,4 @@
-import type { AnyDefinition } from "@open-apiary/schema";
+import type { AnyDefinition, Manifest } from "@open-apiary/schema";
 
 /**
  * The parts of an OpenAPI document that a config sets. The kit merges the
@@ -27,9 +27,29 @@ export interface KitConfig {
    * imports every `.ts`, `.mts`, `.js`, and `.mjs` file under it. A file
    * whose default export is an endpoint becomes a route module. Every other
    * file is ignored, and reaches the output only through the imports of an
-   * endpoint. The structure of the directory means nothing.
+   * endpoint. The structure of the directory means nothing. A config with
+   * `presets` can leave it out: the API is then the presets and no more.
    */
-  source: string;
+  source?: string;
+
+  /**
+   * The presets of the API: the names of packages that `apiary build`
+   * wrote. The build adds every endpoint of each one to this API, so the
+   * output serves them beside the endpoints of the source, and the OpenAPI
+   * document lists them. Their services come too: the classes that a preset
+   * ships fill its contracts in every handler of this API, and the output
+   * exports its contracts with those of the config.
+   *
+   * An endpoint of the source replaces an endpoint of a preset with the same
+   * operation id, or with the same method and route. Two presets that share
+   * one fail the build. A set of `services` of this config rebinds a
+   * contract that a preset fills.
+   *
+   * Each preset is a dependency, or a peer dependency, of the
+   * `package.json` of the project root. The output imports the route
+   * modules of the preset from it, and holds no copy.
+   */
+  presets?: string[];
 
   /**
    * The output directory, relative to the project root. The kit owns it: a
@@ -60,15 +80,40 @@ export interface KitConfig {
    * writes no contracts module.
    */
   contracts?: string;
+
+  /**
+   * The file that exports the services of the API, relative to the project
+   * root: the classes that the API ships for its own contracts. Its default
+   * export is a set that `apiary.services()` makes. The build writes it as
+   * `services.mjs`, with the sets of the presets before it, and the bundle
+   * holds the same list. `makeApiary` provides each class to its container,
+   * so a handler of this API, and of every API that takes this one as a
+   * preset, resolves the service. A server registers a class only for a
+   * contract that no set fills, or to replace one.
+   */
+  services?: string;
+}
+
+/** One preset of a build: the name of its package, and its manifest. */
+export interface Preset {
+  name: string;
+  manifest: Manifest;
 }
 
 /** One endpoint that the scan found. */
 export interface FoundEndpoint {
-  /** The absolute path of the file. */
+  /**
+   * The absolute path of the file. For an endpoint of a preset, it is the
+   * stub that the build writes: a module that exports the route module of
+   * the preset again.
+   */
   file: string;
 
   /** The definition of the endpoint. */
   definition: AnyDefinition;
+
+  /** The name of the preset that the endpoint comes from. */
+  preset?: string;
 }
 
 /** What the scan found in the source. */
@@ -107,6 +152,19 @@ export interface Kit {
 
   /** The absolute path of the contracts file, when the config names one. */
   contracts?: string;
+
+  /** The absolute path of the services file, when the config names one. */
+  services?: string;
+
+  /** The presets, in the order of the config. */
+  presets?: Preset[];
+
+  /**
+   * The key of each contract that the services of the build fill, in key
+   * order: those of the presets and those of the services file. Present
+   * when the build has a services module.
+   */
+  provides?: string[];
 }
 
 /** The options of {@link generate}: the project root and the identity of the project. */

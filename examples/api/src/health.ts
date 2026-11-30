@@ -1,11 +1,14 @@
+import { Clock } from "@open-apiary/example-preset/contracts";
 import { apiary } from "open-apiary";
 import { z } from "zod";
 
-import { clock } from "./services/clock";
-
-/** Reports that the API is up, with the time of the server. */
+/**
+ * Reports that the API is up, with the time of the server. The clock is a
+ * service of the preset: the preset names it by contract and ships its
+ * class, and a handler of this API resolves the same one.
+ */
 export default apiary
   .GET("/health", {}, z.object({ ok: z.literal(true), time: z.iso.datetime() }))
-  .handle(() => ({ ok: true, time: clock.now().toISOString() }))
+  .handle((ctx) => ({ ok: true, time: ctx.resolve(Clock).now().toISOString() }))
   .withTags("system")
   .withSpec({ summary: "Health check" });

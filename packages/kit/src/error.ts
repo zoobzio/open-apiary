@@ -62,3 +62,19 @@ export class InvalidSourceError extends Error {
     this.issues = issues;
   }
 }
+
+/**
+ * Thrown when a preset of the config cannot join the build. Examples are a
+ * package that the project does not depend on, a package with no manifest,
+ * and a route module that is not the endpoint its manifest lists. `preset`
+ * holds the name of the package.
+ */
+export class InvalidPresetError extends Error {
+  readonly preset: string;
+
+  constructor(preset: string, reason: string, options?: ErrorOptions) {
+    super(`@open-apiary/kit: the preset "${preset}" ${reason}`, options);
+    this.name = "InvalidPresetError";
+    this.preset = preset;
+  }
+}

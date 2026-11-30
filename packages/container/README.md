@@ -76,10 +76,14 @@ export default apiary
 contract, at compile time. `resolve` returns the service, typed by the
 contract, or throws.
 
+`provide` sets the default class of a contract. An API ships the classes of
+its own services this way, through the bundle. A later `provide` replaces
+an earlier one, and a `register` replaces both.
+
 | Error                      | Thrown when                                              |
 | -------------------------- | -------------------------------------------------------- |
 | `UnregisteredServiceError` | `resolve` finds no class under the contract.             |
-| `DuplicateServiceError`    | `register` finds a class under the contract already.     |
+| `DuplicateServiceError`    | `register` finds a registered class, or a built service. |
 | `CircularServiceError`     | A service needs itself to be built. `path` is the cycle. |
 | `CaptiveServiceError`      | A singleton resolves a scoped service.                   |
 | `DisposedError`            | `resolve` or `register` runs after a dispose.            |

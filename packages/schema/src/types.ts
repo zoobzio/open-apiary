@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import type { Resolver } from "@open-apiary/container";
-import type { DEFINITION, METHODS } from "./constant";
+import type { Contract, Resolver, ServiceClass } from "@open-apiary/container";
+import type { DEFINITION, METHODS, SERVICES } from "./constant";
 
 /** An HTTP method that `apiary` defines. */
 export type Method = (typeof METHODS)[number];
@@ -200,6 +200,36 @@ export interface AnyEndpoint {
   readonly [DEFINITION]: AnyDefinition;
 }
 
+/** One binding of a set of services: a contract, and the class that fills it. */
+export interface Binding {
+  readonly contract: Contract<unknown>;
+  readonly service: ServiceClass<unknown, Context>;
+}
+
+/** A set of services of any shape. Every `Services` satisfies it. */
+export interface AnyServices {
+  readonly [SERVICES]: readonly Binding[];
+}
+
+/**
+ * The services that an API ships: the class of each contract that it fills
+ * by itself. `provide` returns a new set and leaves this one as it is. A
+ * later binding of a contract takes the place of an earlier one. The
+ * bindings are under {@link SERVICES}.
+ *
+ * `makeApiary` provides each class to its container, so a handler of the
+ * API, and of every API that takes this one as a preset, resolves the
+ * service with no word from the server. A server that registers a class of
+ * its own under the contract replaces it.
+ */
+export interface Services extends AnyServices {
+  /** Binds a class to a contract. */
+  provide<T>(
+    contract: Contract<T>,
+    service: ServiceClass<NoInfer<T>, Context>,
+  ): Services;
+}
+
 /**
  * One endpoint as the manifest lists it. The members are data, with no
  * validators and no handler, so a framework integration can read them at
@@ -220,6 +250,15 @@ export interface ManifestEntry {
  */
 export interface Manifest {
   readonly endpoints: readonly ManifestEntry[];
+
+  /**
+   * The key of each contract that the services of the package fill, in key
+   * order. Present when the build wrote a services module: `services.mjs`.
+   */
+  readonly services?: readonly string[];
+
+  /** Whether the build wrote a contracts module: `contracts.mjs`. */
+  readonly contracts?: boolean;
 }
 
 /** A route module: its default export is the endpoint. */
@@ -244,6 +283,14 @@ export interface BundleEntry<
  */
 export interface Bundle {
   readonly endpoints: { readonly [id: string]: BundleEntry };
+
+  /**
+   * The sets of services of the package: those of its presets, in the order
+   * of the config, then its own. `makeApiary` provides each class to its
+   * container in that order, so a later set rebinds a contract of an
+   * earlier one.
+   */
+  readonly services?: readonly AnyServices[];
 }
 
 /** The value that validates as the output of an endpoint. */

@@ -1,4 +1,4 @@
-import type { Found, Identified, KitConfig } from "./types";
+import type { Found, FoundEndpoint, Identified, KitConfig } from "./types";
 
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
@@ -7,19 +7,26 @@ import { operationId } from "@open-apiary/schema";
 
 import { OUT_DIR } from "./constant";
 import { InvalidConfigError, InvalidSourceError } from "./error";
+import { shape } from "./preset";
 import { params } from "./route";
 import { record } from "./util";
 
 /** The paths of a config, resolved against the project root. */
 export interface ResolvedPaths {
-  /** The absolute source directory. */
-  source: string;
+  /** The absolute source directory, when the config names one. */
+  source?: string;
 
   /** The output directory, normalized and relative to the project root. */
   outDir: string;
 
   /** The absolute contracts file, when the config names one. */
   contracts?: string;
+
+  /** The absolute services file, when the config names one. */
+  services?: string;
+
+  /** The names of the presets, in the order of the config. */
+  presets: string[];
 }
 
 /** Whether a relative path stays inside its base: it is not empty and does not climb out. */
@@ -34,10 +41,11 @@ const inside = (rel: string): boolean => {
 
 /**
  * Checks a config against the rules of the kit and resolves its paths. The
- * source is a directory that exists. The output directory stays inside the
+ * source is a directory that exists. A config with presets can have no
+ * source. Each preset is the name of a package, once. The output directory stays inside the
  * project root and is not the root, because a build empties it. A `security`
  * names a scheme that `openapi.components.securitySchemes` declares. A
- * `contracts` is a file that exists.
+ * `contracts` is a file that exists, and so is a `services`.
  *
  * @param config - The config.
  * @param root - The absolute project root.
@@ -49,11 +57,36 @@ export const validateConfig = (
 ): ResolvedPaths => {
   const issues: string[] = [];
 
-  const source = resolve(root, config.source);
-  if (config.source === "") {
+  const presets: string[] = [];
+  if (config.presets !== undefined) {
+    if (
+      !Array.isArray(config.presets) ||
+      !config.presets.every((name) => typeof name === "string" && name !== "")
+    ) {
+      issues.push("`presets` must be a list of package names");
+    } else {
+      for (const name of config.presets) {
+        if (presets.includes(name)) {
+          issues.push(`\`presets\` lists "${name}" twice`);
+        } else {
+          presets.push(name);
+        }
+      }
+    }
+  }
+
+  let source: string | undefined;
+  if (config.source === undefined) {
+    if (presets.length === 0) {
+      issues.push("the config needs a `source`, `presets`, or both");
+    }
+  } else if (typeof config.source !== "string" || config.source === "") {
     issues.push("`source` is empty");
-  } else if (!existsSync(source) || !statSync(source).isDirectory()) {
-    issues.push(`\`source\` is not a directory: ${source}`);
+  } else {
+    source = resolve(root, config.source);
+    if (!existsSync(source) || !statSync(source).isDirectory()) {
+      issues.push(`\`source\` is not a directory: ${source}`);
+    }
   }
 
   const outDir = normalize(config.outDir ?? OUT_DIR);
@@ -91,15 +124,39 @@ export const validateConfig = (
     }
   }
 
+  let services: string | undefined;
+  if (config.services !== undefined) {
+    if (typeof config.services !== "string" || config.services === "") {
+      issues.push("`services` must be the path of a file");
+    } else {
+      services = resolve(root, config.services);
+      if (!existsSync(services) || !statSync(services).isFile()) {
+        issues.push(`\`services\` is not a file: ${services}`);
+      }
+    }
+  }
+
   if (issues.length > 0) {
     throw new InvalidConfigError(issues);
   }
   return {
-    source,
+    ...(source !== undefined && { source }),
     outDir: relOut,
     ...(contracts !== undefined && { contracts }),
+    ...(services !== undefined && { services }),
+    presets,
   };
 };
+
+/**
+ * Names an endpoint in an issue: the file of an endpoint of the source,
+ * relative to the project root, or the package and the route of an endpoint
+ * of a preset.
+ */
+export const whereOf = (endpoint: FoundEndpoint, root: string): string =>
+  endpoint.preset === undefined
+    ? relative(root, endpoint.file)
+    : `${endpoint.preset} (${endpoint.definition.method} ${endpoint.definition.route})`;
 
 /** Whether two string lists hold the same members, in any order. */
 const same = (a: readonly string[], b: readonly string[]): boolean => {
@@ -116,19 +173,9 @@ const same = (a: readonly string[], b: readonly string[]): boolean => {
 const FILE_SAFE = /^[A-Za-z0-9_-]+$/;
 
 /**
- * The shape of a route: the route with the name of each parameter removed.
- * `/users/{id}` and `/users/{userId}` have one shape, and a router cannot
- * tell them apart.
- */
-const shape = (route: string): string =>
-  route
-    .split("/")
-    .map((segment) => (/^\{[^{}/]+\}$/.test(segment) ? "{}" : segment))
-    .join("/");
-
-/**
- * Checks what the scan found against the rules of the kit and assigns each
- * endpoint its operation id. The rules are:
+ * Checks what the scan found, and what the presets brought, against the
+ * rules of the kit and assigns each endpoint its operation id. The rules
+ * are:
  *
  * - Every endpoint has a handler.
  * - No two endpoints share a method and a route. Two routes that differ only
@@ -153,15 +200,13 @@ export const validateSource = (
   root: string,
 ): Identified[] => {
   const issues: string[] = [];
-  const at = (file: string): string => relative(root, file);
-
   const routes = new Map<string, { route: string; where: string }>();
   const ids = new Map<string, string>();
   const identified: Identified[] = [];
 
   for (const endpoint of found.endpoints) {
-    const { file, definition } = endpoint;
-    const where = at(file);
+    const { definition } = endpoint;
+    const where = whereOf(endpoint, root);
 
     if (definition.handler === undefined) {
       issues.push(`${where}: the endpoint has no handler — call .handle()`);

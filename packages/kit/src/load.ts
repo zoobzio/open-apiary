@@ -7,9 +7,15 @@ import { createJiti } from "jiti";
 import { MalformedConfigError, MissingConfigError } from "./error";
 import { record } from "./util";
 
-/** Whether a value is a plain record with a `source` string. {@link validateConfig} checks the rest. */
+/**
+ * Whether a value is a plain record with a `source` string or a `presets`
+ * list. {@link validateConfig} checks the rest.
+ */
 const isConfig = (value: unknown): value is KitConfig => {
-  return record(value) && typeof value.source === "string";
+  return (
+    record(value) &&
+    (typeof value.source === "string" || Array.isArray(value.presets))
+  );
 };
 
 /**

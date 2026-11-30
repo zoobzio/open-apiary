@@ -160,6 +160,55 @@ describe("register", () => {
   });
 });
 
+describe("provide", () => {
+  class LateClock implements Clock {
+    now(): number {
+      return 7;
+    }
+  }
+
+  it("fills a contract that no class is registered under", () => {
+    const container = makeContainer().provide(Clock, FixedClock);
+    expect(container.has(Clock)).toBe(true);
+    expect(container.scope({}).context.resolve(Clock).now()).toBe(42);
+  });
+
+  it("gives way to a later provide", () => {
+    const container = makeContainer()
+      .provide(Clock, FixedClock)
+      .provide(Clock, LateClock);
+    expect(container.scope({}).context.resolve(Clock).now()).toBe(7);
+  });
+
+  it("gives way to a registered class, before it or after it", () => {
+    const after = makeContainer()
+      .provide(Clock, LateClock)
+      .register(Clock, FixedClock);
+    expect(after.scope({}).context.resolve(Clock).now()).toBe(42);
+    const before = makeContainer()
+      .register(Clock, FixedClock)
+      .provide(Clock, LateClock);
+    expect(before.scope({}).context.resolve(Clock).now()).toBe(42);
+  });
+
+  it("rejects a change of the class of a singleton that a resolve built", () => {
+    const container = makeContainer().provide(Clock, FixedClock);
+    container.scope({}).context.resolve(Clock);
+    expect(() => container.provide(Clock, LateClock)).toThrow(
+      DuplicateServiceError,
+    );
+    expect(() => container.register(Clock, LateClock)).toThrow(
+      DuplicateServiceError,
+    );
+  });
+
+  it("rejects a provide after a dispose", async () => {
+    const container = makeContainer();
+    await container.dispose();
+    expect(() => container.provide(Clock, FixedClock)).toThrow(DisposedError);
+  });
+});
+
 describe("resolve", () => {
   it("throws for a contract with no class", () => {
     const { context } = makeContainer().scope({});

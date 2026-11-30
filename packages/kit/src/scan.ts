@@ -3,10 +3,16 @@ import type { Found } from "./types";
 import { readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 
-import { isEndpoint, DEFINITION } from "@open-apiary/schema";
+import {
+  isEndpoint,
+  isServices,
+  DEFINITION,
+  SERVICES,
+} from "@open-apiary/schema";
 import { createJiti } from "jiti";
 
 import { EXTENSIONS } from "./constant";
+import { InvalidSourceError } from "./error";
 
 /** Whether a file name is a source file: a known extension, and not a declaration. */
 const isSource = (name: string): boolean => {
@@ -58,4 +64,23 @@ export const scan = async (source: string): Promise<Found> => {
     }
   }
   return found;
+};
+
+/**
+ * Imports the services file of a config and returns the key of each
+ * contract that its set fills, in the order of the bindings.
+ *
+ * @param file - The absolute services file.
+ * @throws InvalidSourceError when the default export of the file is not a
+ * set that `apiary.services()` made.
+ */
+export const scanServices = async (file: string): Promise<string[]> => {
+  const jiti = createJiti(import.meta.url, { moduleCache: false });
+  const value = await jiti.import<unknown>(file, { default: true });
+  if (!isServices(value)) {
+    throw new InvalidSourceError([
+      `${file}: the services file has no set of services as its default export — export \`apiary.services()\``,
+    ]);
+  }
+  return value[SERVICES].map((binding) => binding.contract.key);
 };

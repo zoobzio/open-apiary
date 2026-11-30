@@ -3,8 +3,8 @@ import type { Endpoint } from "../src/types";
 import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 
-import { DEFAULT_STATUS, DEFINITION } from "../src/constant";
-import { apiary, isEndpoint } from "../src/endpoint";
+import { DEFAULT_STATUS, DEFINITION, SERVICES } from "../src/constant";
+import { apiary, isEndpoint, isServices } from "../src/endpoint";
 import { Id, NotFound, User } from "./fixture";
 
 describe("definition functions", () => {
@@ -199,6 +199,51 @@ describe("handle", () => {
       .handle(first)
       .handle(second);
     expect(endpoint[DEFINITION].handler).toBe(second);
+  });
+});
+
+describe("services", () => {
+  interface Clock {
+    now(): number;
+  }
+  const Clock = apiary.contract<Clock>("clock");
+  const Other = apiary.contract<{ name: string }>("other");
+  class One implements Clock {
+    now = (): number => 1;
+  }
+  class Two implements Clock {
+    now = (): number => 2;
+  }
+  class Named {
+    name = "named";
+  }
+
+  it("starts empty, and is a set of services", () => {
+    const set = apiary.services();
+    expect(set[SERVICES]).toEqual([]);
+    expect(isServices(set)).toBe(true);
+    expect(isServices({})).toBe(false);
+    expect(isServices(null)).toBe(false);
+  });
+
+  it("binds a class to a contract, and leaves the set it came from as it was", () => {
+    const empty = apiary.services();
+    const set = empty.provide(Clock, One).provide(Other, Named);
+    expect(empty[SERVICES]).toEqual([]);
+    expect(set[SERVICES]).toEqual([
+      { contract: Clock, service: One },
+      { contract: Other, service: Named },
+    ]);
+  });
+
+  it("keeps the last class of a contract", () => {
+    const set = apiary.services().provide(Clock, One).provide(Clock, Two);
+    expect(set[SERVICES]).toEqual([{ contract: Clock, service: Two }]);
+  });
+
+  it("rejects a class that does not satisfy the contract", () => {
+    // @ts-expect-error -- `Named` has no `now`
+    apiary.services().provide(Clock, Named);
   });
 });
 

@@ -13,14 +13,16 @@ import type {
 import {
   ApiaryError,
   ForbiddenError,
+  SERVICES,
   UnregisteredServiceError,
   invoke as call,
   isEndpoint,
+  makeApiary,
   makeContainer,
 } from "open-apiary";
 
 import config from "../apiary.config";
-import { Audit, Users } from "../.dist/contracts.mjs";
+import { Audit, Clock, Users } from "../.dist/contracts.mjs";
 import bundle, { endpoints } from "../.dist/index.mjs";
 import manifest from "../.dist/manifest.json";
 import document from "../.dist/openapi.json";
@@ -36,6 +38,7 @@ const DIST = fileURLToPath(new URL("../.dist/", import.meta.url));
 const IDS = [
   "deleteUsersById",
   "getHealth",
+  "getTime",
   "getUsers",
   "getUsersById",
   "postUsers",
@@ -73,10 +76,19 @@ class FakeAudit implements AuditService {
   }
 }
 
-/** The container of the tests, with a class for each contract of the package. */
+/** The clock of the tests: one fixed time. */
+class FakeClock {
+  now = (): Date => new Date("2020-01-01T00:00:00.000Z");
+}
+
+/**
+ * The container of the tests, with a class for each contract of the package.
+ * The clock is a contract of the preset.
+ */
 const container = makeContainer<Context>()
   .register(Users, FakeUsers)
-  .register(Audit, FakeAudit);
+  .register(Audit, FakeAudit)
+  .register(Clock, FakeClock);
 
 /** Calls one endpoint with the services of the tests. */
 const invoke = ((endpoint, raw, caller) =>
@@ -113,7 +125,7 @@ describe("the built package", () => {
     expect(
       Object.values(endpoints).map(({ load: _load, ...data }) => data),
     ).toEqual(manifest.endpoints);
-    expect(manifest.endpoints[3]).toEqual({
+    expect(manifest.endpoints[4]).toEqual({
       id: "getUsersById",
       method: "GET",
       route: "/users/{id}",
@@ -132,7 +144,10 @@ describe("the built package", () => {
 
   it("loads no endpoint with the bundle: each loader imports its route module", async () => {
     const source = await readFile(`${DIST}index.mjs`, "utf8");
-    expect(source).not.toMatch(/^import /m);
+    // The one import of the bundle is the services module.
+    expect(source.match(/^import .*$/gm)).toEqual([
+      'import services_default from "./services.mjs";',
+    ]);
     for (const id of IDS) {
       expect(source).toContain(`import("./routes/${id}.mjs")`);
     }
@@ -149,16 +164,66 @@ describe("the built package", () => {
     expect(health).not.toContain("users");
     const get = await readFile(`${DIST}routes/getUsersById.mjs`, "utf8");
     const list = await readFile(`${DIST}routes/getUsers.mjs`, "utf8");
-    expect(health).not.toContain("contracts");
-    // The user routes and the server import one contracts module.
-    expect(get).toContain('from "../contracts.mjs"');
-    expect(list).toContain('from "../contracts.mjs"');
+    expect(health).not.toContain("_chunks");
+    // The user routes and the contracts module of the server import one
+    // chunk, so the output holds each contract once.
+    const contracts = await readFile(`${DIST}contracts.mjs`, "utf8");
+    for (const source of [get, list, contracts]) {
+      expect(source).toMatch(/from "(\.\.|\.)\/_chunks\/contracts\.mjs"/);
+    }
   });
 
   it("exports the contracts of the services, by their keys", () => {
     expect(pkg.exports["./contracts"].import).toBe("./.dist/contracts.mjs");
     expect(Users.key).toBe("users");
     expect(Audit.key).toBe("audit");
+  });
+});
+
+describe("the preset", () => {
+  it("adds its endpoint as a route module that exports the one of its package", async () => {
+    const source = await readFile(`${DIST}routes/getTime.mjs`, "utf8");
+    expect(source.trim()).toBe(
+      'export { default } from "@open-apiary/example-preset/routes/getTime";',
+    );
+    const own = await import("@open-apiary/example-preset/routes/getTime");
+    expect(await route("getTime")).toBe(own.default);
+  });
+
+  it("adds its contract to the contracts of the package", async () => {
+    const own = await import("@open-apiary/example-preset/contracts");
+    expect(Clock).toBe(own.Clock);
+    expect(manifest.contracts).toBe(true);
+  });
+
+  it("ships its services in the bundle and lists them in the manifest", () => {
+    expect(manifest.services).toEqual(["clock"]);
+    expect(
+      bundle.services.flatMap((set) =>
+        set[SERVICES].map(({ contract, service }) => [
+          contract.key,
+          service.name,
+        ]),
+      ),
+    ).toEqual([["clock", "SystemClock"]]);
+  });
+
+  it("fills its contract for its own endpoint and for one of the package", async () => {
+    // The server registers no clock. The bundle provides the one of the preset.
+    const api = makeApiary(bundle);
+    const time = await api.invoke("getTime", {}, mockCaller());
+    expect(Number.isNaN(Date.parse(time.body.time))).toBe(false);
+    const health = await api.invoke("getHealth", {}, mockCaller());
+    expect(health.body.ok).toBe(true);
+    expect(Number.isNaN(Date.parse(health.body.time))).toBe(false);
+  });
+
+  it("gives way to a class that the server registers", async () => {
+    const api = makeApiary(bundle).register(Clock, FakeClock);
+    const time = await api.invoke("getTime", {}, mockCaller());
+    const health = await api.invoke("getHealth", {}, mockCaller());
+    expect(time.body.time).toBe("2020-01-01T00:00:00.000Z");
+    expect(health.body.time).toBe("2020-01-01T00:00:00.000Z");
   });
 });
 
@@ -185,11 +250,13 @@ describe("the OpenAPI document", () => {
       expect(operation(id).security).toEqual([{ bearer: scopes }]);
     }
     expect(operation("getHealth")).not.toHaveProperty("security");
+    expect(operation("getTime")).not.toHaveProperty("security");
   });
 
   it("lists every operation once under its path", () => {
     expect(Object.keys(document.paths).sort()).toEqual([
       "/health",
+      "/time",
       "/users",
       "/users/{id}",
     ]);

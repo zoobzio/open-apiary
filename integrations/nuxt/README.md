@@ -54,6 +54,10 @@ it registers:
   module leaves it out when the base is the root, where it would take the
   pages of the app.
 
+When the manifest lists services, the module also imports `<package>/services`
+and hands the list to the service, so the classes that the API and its
+presets ship fill their contracts. The package then exports `./services`.
+
 The module reads the built package, so run `apiary build` before the build
 of the app, and again after a change of the API.
 

@@ -90,7 +90,10 @@ export interface Container<C extends Resolver = Resolver> {
    * Registers a class under a contract. The class builds a value that
    * satisfies the interface of the contract. Returns the container.
    *
-   * @throws DuplicateServiceError when the contract has a class already.
+   * A class that `provide` set under the contract gives way to it.
+   *
+   * @throws DuplicateServiceError when the contract has a registered class
+   * already, or when a resolve built its singleton already.
    * @throws DisposedError when the container is disposed.
    */
   register: <T>(
@@ -98,7 +101,23 @@ export interface Container<C extends Resolver = Resolver> {
     service: ServiceClass<NoInfer<T>, C>,
   ) => Container<C>;
 
-  /** Whether a class is registered under the contract. */
+  /**
+   * Provides the class of a contract that no server registered a class
+   * under: the default of the contract. An API ships the classes of its own
+   * services this way. A later `provide` replaces an earlier one, and a
+   * `register` replaces both, at any time before the first resolve builds
+   * the service. Returns the container.
+   *
+   * @throws DuplicateServiceError when a resolve built the singleton of the
+   * contract already.
+   * @throws DisposedError when the container is disposed.
+   */
+  provide: <T>(
+    contract: Contract<T>,
+    service: ServiceClass<NoInfer<T>, C>,
+  ) => Container<C>;
+
+  /** Whether a class is registered or provided under the contract. */
   has: (contract: Contract<unknown>) => boolean;
 
   /**

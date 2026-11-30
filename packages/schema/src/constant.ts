@@ -6,6 +6,13 @@
 export const DEFINITION: unique symbol = Symbol.for("open-apiary.definition");
 
 /**
+ * The key that holds the bindings of a set of services. The builder stores
+ * them under it, and the kit and the core read them from there. The key is a
+ * registered symbol, as {@link DEFINITION} is.
+ */
+export const SERVICES: unique symbol = Symbol.for("open-apiary.services");
+
+/**
  * The HTTP methods that `apiary` defines. The order is the order of the
  * OpenAPI operations under one path.
  */

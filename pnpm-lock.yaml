@@ -95,6 +95,9 @@ importers:
 
   examples/api:
     dependencies:
+      '@open-apiary/example-preset':
+        specifier: workspace:*
+        version: link:../preset
       open-apiary:
         specifier: workspace:*
         version: link:../../packages/open-apiary
@@ -142,6 +145,30 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@types/node@25.9.9)(@vitest/coverage-v8@5.0.5)(vite@8.3.5(@types/node@25.9.9)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2))
+
+  examples/preset:
+    devDependencies:
+      '@open-apiary/kit':
+        specifier: workspace:*
+        version: link:../../packages/kit
+      '@open-apiary/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@types/node':
+        specifier: 'catalog:'
+        version: 25.9.9
+      open-apiary:
+        specifier: workspace:*
+        version: link:../../packages/open-apiary
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@25.9.9)(@vitest/coverage-v8@5.0.5)(vite@8.3.5(@types/node@25.9.9)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2))
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
 
   integrations/h3:
     dependencies:

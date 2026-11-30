@@ -208,3 +208,45 @@ describe("invoke with one endpoint", () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe("a service over a bundle with services", () => {
+  /** A counter that starts high, so a test tells it from the other. */
+  class HighCounter implements Counter {
+    private count = 100;
+    next(): number {
+      this.count += 1;
+      return this.count;
+    }
+  }
+
+  const shipped = {
+    ...bundle,
+    services: [
+      define.services().provide(Counter, HighCounter),
+      define
+        .services()
+        .provide(Counter, MemoryCounter)
+        .provide(Trace, CallTrace),
+    ],
+  } satisfies Bundle;
+
+  it("resolves the classes that the bundle ships, with no register", async () => {
+    const apiary = makeApiary(shipped);
+    const { body } = await apiary.invoke("getTrace", {}, anonymous);
+    // The later set rebinds the counter of the earlier one.
+    expect(body.trace).toBe("getTrace #1 by anonymous");
+  });
+
+  it("takes a registered class in place of one of the bundle", async () => {
+    const apiary = makeApiary(shipped).register(Counter, HighCounter);
+    const { body } = await apiary.invoke("getTrace", {}, anonymous);
+    expect(body.trace).toBe("getTrace #101 by anonymous");
+  });
+
+  it("provides the classes to a container of the options", () => {
+    const container = makeContainer<Context>();
+    makeApiary(shipped, { container });
+    expect(container.has(Counter)).toBe(true);
+    expect(container.has(Trace)).toBe(true);
+  });
+});

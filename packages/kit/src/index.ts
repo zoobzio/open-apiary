@@ -4,6 +4,7 @@ export * from "./emit";
 export * from "./error";
 export * from "./load";
 export * from "./openapi";
+export * from "./preset";
 export * from "./scan";
 export * from "./types";
 export * from "./validate";

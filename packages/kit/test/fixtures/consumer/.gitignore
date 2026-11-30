@@ -1,0 +1,5 @@
+.dist
+.apiary
+# The preset of the fixture is a package that a build wrote, kept by hand.
+# The root `.gitignore` would drop it.
+!node_modules/

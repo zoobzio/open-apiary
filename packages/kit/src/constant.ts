@@ -25,6 +25,13 @@ export const ROUTES = "routes";
  */
 export const CONTRACTS = "contracts";
 
+/**
+ * The name of the services module in the output directory, with no
+ * extension. A build writes it when the config names a services file, or a
+ * preset has one.
+ */
+export const SERVICES = "services";
+
 /** The version of the OpenAPI specification that the kit writes. */
 export const OPENAPI_VERSION = "3.1.0";
 

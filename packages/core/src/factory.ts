@@ -9,7 +9,7 @@ import type {
 import type { Apiary, ApiaryOptions, RawInput, Result } from "./types";
 
 import { makeContainer } from "@open-apiary/container";
-import { ApiaryError, isEndpoint } from "@open-apiary/schema";
+import { ApiaryError, isEndpoint, SERVICES } from "@open-apiary/schema";
 
 import { InvalidRouteModuleError, UnknownEndpointError } from "./error";
 import { invoke } from "./invoke";
@@ -44,7 +44,8 @@ const dataOf = (entry: BundleEntry): ManifestEntry => {
  * @param bundle - The bundle.
  * @param options - The authorization function, the OpenAPI document, and
  * the container.
- * @returns The service.
+ * @returns The service. Its container holds the services of the bundle: the
+ * classes that the package and its presets ship for their own contracts.
  */
 export const makeApiary = <B extends Bundle>(
   bundle: B,
@@ -53,6 +54,14 @@ export const makeApiary = <B extends Bundle>(
   /** The container of the service, and the options of each call with it. */
   const container = options.container ?? makeContainer<Context>();
   const run = { ...options, container };
+
+  // The services of the bundle are the defaults of their contracts. A class
+  // that the server registers takes the place of one.
+  for (const set of bundle.services ?? []) {
+    for (const { contract, service } of set[SERVICES]) {
+      container.provide(contract, service);
+    }
+  }
 
   /** The load of each endpoint that a call asked for, by operation id. */
   const loads = new Map<string, Promise<AnyEndpoint>>();

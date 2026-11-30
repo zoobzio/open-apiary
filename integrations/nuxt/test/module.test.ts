@@ -214,6 +214,23 @@ describe("engineSource", () => {
     );
   });
 
+  it("hands over the services module of a package whose manifest lists services", () => {
+    const shipped: Manifest = { endpoints: [], services: ["clock"] };
+    expect(engineSource(shipped, "@acme/api", "/rt/engine")).toBe(
+      [
+        'import { makeApiary } from "/rt/engine";',
+        'import shipped from "@acme/api/services";',
+        "",
+        "export const apiary = makeApiary({",
+        "  endpoints: {",
+        "  },",
+        "  services: shipped,",
+        "});",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("imports each route module with a dynamic import, and not the entry of the package", () => {
     const source = engineSource(MANIFEST, "@acme/api", "/rt/engine");
     expect(source.match(/import\("@acme\/api\/routes\/\w+"\)/g)).toHaveLength(

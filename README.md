@@ -128,6 +128,21 @@ import { createApiaryRouter } from "@open-apiary/h3";
 app.use(createApiaryRouter(apiary, { base: "/api" }));
 ```
 
+An API takes other APIs in as presets. A preset is a package that
+`apiary build` wrote, and the config lists it by name:
+
+```ts
+export default defineConfig({
+  source: "./src",
+  presets: ["@acme/auth-api"],
+});
+```
+
+The build adds the endpoints of each preset to the routes and to the
+document. The services that a preset ships travel in the bundle and fill
+its contracts in the one container of the service, so a handler of the API
+resolves them as the handlers of the preset do.
+
 Under the service is `invoke`. It takes one endpoint and holds no state. It
 checks
 the scopes of the caller, parses each part of the input, runs the handler,
@@ -151,7 +166,7 @@ const { status, body } = await invoke(
 | -------------------------------- | ---------------------------------------------------------------- |
 | [`packages`](./packages)         | The authoring library, the runtime, the build kit, and the mocks |
 | [`integrations`](./integrations) | The h3 integration and the Nuxt module                           |
-| [`examples`](./examples)         | An API package that the kit builds                               |
+| [`examples`](./examples)         | A preset, an API package over it, and an h3 server that hosts it |
 
 ## Development
 

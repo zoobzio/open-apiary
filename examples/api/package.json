@@ -18,6 +18,10 @@
       "types": "./.dist/contracts.d.mts",
       "import": "./.dist/contracts.mjs"
     },
+    "./services": {
+      "types": "./.dist/services.d.mts",
+      "import": "./.dist/services.mjs"
+    },
     "./manifest.json": "./.dist/manifest.json",
     "./openapi.json": "./.dist/openapi.json",
     "./package.json": "./package.json"
@@ -30,6 +34,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@open-apiary/example-preset": "workspace:*",
     "open-apiary": "workspace:*",
     "zod": "catalog:"
   },

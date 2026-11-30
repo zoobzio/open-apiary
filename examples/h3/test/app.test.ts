@@ -33,6 +33,16 @@ describe("the h3 example", () => {
     expect((await res.json()).ok).toBe(true);
   });
 
+  it("serves the endpoint of the preset, with the clock that the preset ships", async () => {
+    // The server registers no clock: the bundle of the API carries it.
+    const res = await send("/api/time");
+    expect(res.status).toBe(200);
+    const { time } = await res.json();
+    expect(Number.isNaN(Date.parse(time))).toBe(false);
+    const health = await (await send("/api/health")).json();
+    expect(Number.isNaN(Date.parse(health.time))).toBe(false);
+  });
+
   it("refuses a request with no token on an endpoint with scopes", async () => {
     const res = await send("/api/users");
     expect(res.status).toBe(403);

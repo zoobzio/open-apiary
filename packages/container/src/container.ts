@@ -27,6 +27,9 @@ export class ContainerService<
   /** The registered classes, by the key of their contract. */
   private readonly services = new Map<string, ServiceClass<unknown, C>>();
 
+  /** The provided classes: the default of each contract with no registered class. */
+  private readonly defaults = new Map<string, ServiceClass<unknown, C>>();
+
   /** The singletons, by key, in the order they were built. */
   private readonly singletons = new Map<string, unknown>();
 
@@ -41,12 +44,12 @@ export class ContainerService<
   }
 
   /**
-   * Returns the class of a key.
+   * Returns the class of a key: the registered one, else the provided one.
    *
    * @throws UnregisteredServiceError when the key has no class.
    */
   classOf(key: string): ServiceClass<unknown, C> {
-    const service = this.services.get(key);
+    const service = this.services.get(key) ?? this.defaults.get(key);
     if (service === undefined) {
       throw new UnregisteredServiceError(key);
     }
@@ -86,15 +89,30 @@ export class ContainerService<
     if (this.closed) {
       throw new DisposedError("container");
     }
-    if (this.services.has(contract.key)) {
+    // A singleton that a resolve built would outlive the change of its class.
+    if (this.services.has(contract.key) || this.singletons.has(contract.key)) {
       throw new DuplicateServiceError(contract.key);
     }
     this.services.set(contract.key, service);
     return this;
   };
 
+  provide = <T>(
+    contract: Contract<T>,
+    service: ServiceClass<NoInfer<T>, C>,
+  ): this => {
+    if (this.closed) {
+      throw new DisposedError("container");
+    }
+    if (this.singletons.has(contract.key)) {
+      throw new DuplicateServiceError(contract.key);
+    }
+    this.defaults.set(contract.key, service);
+    return this;
+  };
+
   has = (contract: Contract<unknown>): boolean =>
-    this.services.has(contract.key);
+    this.services.has(contract.key) || this.defaults.has(contract.key);
 
   scope = (base: Omit<C, keyof Resolver>): Scope<C> =>
     new ScopeService(this, base);

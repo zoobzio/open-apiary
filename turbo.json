@@ -21,6 +21,12 @@
     },
     "@open-apiary/example-api#test": {
       "dependsOn": ["build", "^build"]
+    },
+    "@open-apiary/example-preset#typecheck": {
+      "dependsOn": ["build", "^build"]
+    },
+    "@open-apiary/example-preset#test": {
+      "dependsOn": ["build", "^build"]
     }
   }
 }
