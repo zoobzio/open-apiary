@@ -17,6 +17,9 @@ export interface ResolvedPaths {
 
   /** The output directory, normalized and relative to the project root. */
   outDir: string;
+
+  /** The absolute contracts file, when the config names one. */
+  contracts?: string;
 }
 
 /** Whether a relative path stays inside its base: it is not empty and does not climb out. */
@@ -33,7 +36,8 @@ const inside = (rel: string): boolean => {
  * Checks a config against the rules of the kit and resolves its paths. The
  * source is a directory that exists. The output directory stays inside the
  * project root and is not the root, because a build empties it. A `security`
- * names a scheme that `openapi.components.securitySchemes` declares.
+ * names a scheme that `openapi.components.securitySchemes` declares. A
+ * `contracts` is a file that exists.
  *
  * @param config - The config.
  * @param root - The absolute project root.
@@ -75,10 +79,26 @@ export const validateConfig = (
     }
   }
 
+  let contracts: string | undefined;
+  if (config.contracts !== undefined) {
+    if (typeof config.contracts !== "string" || config.contracts === "") {
+      issues.push("`contracts` must be the path of a file");
+    } else {
+      contracts = resolve(root, config.contracts);
+      if (!existsSync(contracts) || !statSync(contracts).isFile()) {
+        issues.push(`\`contracts\` is not a file: ${contracts}`);
+      }
+    }
+  }
+
   if (issues.length > 0) {
     throw new InvalidConfigError(issues);
   }
-  return { source, outDir: relOut };
+  return {
+    source,
+    outDir: relOut,
+    ...(contracts !== undefined && { contracts }),
+  };
 };
 
 /** Whether two string lists hold the same members, in any order. */

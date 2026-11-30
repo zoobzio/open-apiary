@@ -8,6 +8,7 @@ import type {
 } from "@open-apiary/schema";
 import type { Issue, Options, RawInput, Result } from "./types";
 
+import { makeContainer } from "@open-apiary/container";
 import { DEFINITION, operationId } from "@open-apiary/schema";
 
 import {
@@ -19,6 +20,9 @@ import {
 
 /** The parts of an input, in the order the core parses them. */
 const PARTS = ["path", "query", "headers", "body"] as const;
+
+/** The container of a call with no container: it has no service. */
+const EMPTY = makeContainer<Context>();
 
 /** The default authorization: the caller holds every scope of the endpoint. */
 const subset = (caller: Caller, scopes: readonly string[]): boolean =>
@@ -67,7 +71,10 @@ export const parseInput = (
 /**
  * Calls one endpoint. The function checks the scopes of the caller, parses
  * each part of the input, runs the handler, and parses what the handler
- * returns with the output validator. It holds no state: the endpoint is the
+ * returns with the output validator. The handler runs in one scope of the
+ * container of the options: a scoped service that it resolves is built once
+ * for the call, and disposed when the handler ends, whether it returns or
+ * throws. The function holds no state: the endpoint is the
  * whole of what it needs, so a route that imports one endpoint loads nothing
  * of the others.
  *
@@ -82,12 +89,14 @@ export const parseInput = (
  * @param endpoint - The endpoint.
  * @param raw - The input, as the request carried it.
  * @param caller - Who calls.
- * @param options - The authorization function.
+ * @param options - The authorization function and the container.
  * @throws ForbiddenError when the caller lacks a scope of the endpoint.
  * @throws InvalidInputError when a part of the input fails its validator.
  * @throws UnhandledEndpointError when the endpoint has no handler.
  * @throws InvalidOutputError when the handler returns a value that fails the
  * output validator.
+ * @throws When a scoped service fails to dispose after a handler that
+ * returned.
  */
 export const invoke = async <E extends AnyEndpoint>(
   endpoint: E,
@@ -107,11 +116,20 @@ export const invoke = async <E extends AnyEndpoint>(
   if (definition.handler === undefined) {
     throw new UnhandledEndpointError(id);
   }
-  const ctx: Context = {
+  const scope = (options.container ?? EMPTY).scope({
     caller,
     endpoint: { id, method: definition.method, route: definition.route },
-  };
-  const body = await definition.handler(ctx, input);
+  });
+  let body: unknown;
+  try {
+    body = await definition.handler(scope.context, input);
+  } catch (error) {
+    // The error of the handler is the answer of the call. An error of a
+    // dispose after it would hide it.
+    await scope.dispose().catch(() => undefined);
+    throw error;
+  }
+  await scope.dispose();
 
   const output = definition.output.safeParse(body);
   if (!output.success) {

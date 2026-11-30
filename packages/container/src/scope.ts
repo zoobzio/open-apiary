@@ -1,0 +1,53 @@
+import type { ContainerService } from "./container";
+import type { Contract, Resolver, Scope } from "./types";
+
+import { DisposedError } from "./error";
+import { build, release } from "./utils";
+
+/**
+ * One scope of a {@link ContainerService}. It holds the scoped services that
+ * its resolves built, and takes each singleton from its container.
+ */
+export class ScopeService<C extends Resolver = Resolver> implements Scope<C> {
+  readonly context: C;
+
+  private readonly container: ContainerService<C>;
+
+  /** The scoped services, by key, in the order they were built. */
+  private readonly instances = new Map<string, unknown>();
+
+  /** The keys of the scoped services under construction. */
+  private readonly stack: string[] = [];
+
+  private closed = false;
+
+  constructor(container: ContainerService<C>, base: Omit<C, keyof Resolver>) {
+    this.container = container;
+    this.context = { ...base, resolve: this.resolve } as C;
+  }
+
+  /** The `resolve` of the context of the scope. */
+  private readonly resolve = <T>(contract: Contract<T>): T => {
+    if (this.closed) {
+      throw new DisposedError("scope");
+    }
+    const { key } = contract;
+    const service = this.container.classOf(key);
+    if (service.scoped !== true) {
+      return this.container.root.resolve(contract);
+    }
+    if (this.container.disposed) {
+      throw new DisposedError("container");
+    }
+    if (!this.instances.has(key)) {
+      const instance = build(this.stack, key, () => new service(this.context));
+      this.instances.set(key, instance);
+    }
+    return this.instances.get(key) as T;
+  };
+
+  dispose = async (): Promise<void> => {
+    this.closed = true;
+    await release(this.instances);
+  };
+}

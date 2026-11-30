@@ -1,7 +1,9 @@
+import type { Container, Contract, ServiceClass } from "@open-apiary/container";
 import type {
   AnyEndpoint,
   Bundle,
   Caller,
+  Context,
   ManifestEntry,
   OutputOfEndpoint,
 } from "@open-apiary/schema";
@@ -45,11 +47,20 @@ export interface Options {
    * caller. The core does not call it for an endpoint with no scopes.
    */
   authorize?: (caller: Caller, scopes: readonly string[]) => boolean;
+
+  /**
+   * The container of the services that a handler resolves with
+   * `ctx.resolve`. The core opens one scope of it for the call and disposes
+   * the scope after the handler. Without one, every `ctx.resolve` throws
+   * `UnregisteredServiceError`.
+   */
+  container?: Container<Context>;
 }
 
 /**
  * The options of {@link makeApiary}. `authorize` is the authorization
- * function of every call of the service.
+ * function of every call of the service. `container` replaces the container
+ * that the service makes, for a server that shares one between services.
  */
 export interface ApiaryOptions extends Options {
   /**
@@ -82,6 +93,10 @@ export type EndpointOf<
  * at its first use, and runs the calls. It does no HTTP. A framework
  * integration turns a request into a raw input and a caller, and sends what
  * the service answers.
+ *
+ * The service also holds the container of the API. A server registers its
+ * service classes with `register`, and each call resolves them through its
+ * context.
  */
 export interface Apiary<B extends Bundle = Bundle> {
   /**
@@ -133,4 +148,32 @@ export interface Apiary<B extends Bundle = Bundle> {
     raw: RawInput,
     caller: Caller,
   ) => Promise<Result<unknown>>;
+
+  /**
+   * Registers a service class under a contract, for the handlers to resolve
+   * with `ctx.resolve`. The class builds a value that satisfies the
+   * interface of the contract. Its static `scoped` is the switch of its
+   * lifetime: absent or `false`, the service is a singleton that the first
+   * resolve builds; `true`, each call builds its own. Returns the service,
+   * so the calls chain.
+   *
+   * ```ts
+   * const apiary = makeApiary(bundle)
+   *   .register(Users, MemoryUsers)
+   *   .register(Audit, RequestAudit);
+   * ```
+   *
+   * @throws DuplicateServiceError when the contract has a class already.
+   */
+  register: <T>(
+    contract: Contract<T>,
+    service: ServiceClass<NoInfer<T>, Context>,
+  ) => Apiary<B>;
+
+  /**
+   * Disposes the singletons that the calls built, the last one first. A
+   * server calls it when it shuts down, after the last call. A later
+   * `ctx.resolve` throws `DisposedError`.
+   */
+  dispose: () => Promise<void>;
 }

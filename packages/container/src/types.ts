@@ -1,0 +1,116 @@
+/**
+ * The token of a service. A handler resolves a service by its contract, and a
+ * server registers a class under it. `key` is the identity: two contracts
+ * with one key name one service, so a module that loads twice still shares
+ * it. The type parameter is the interface of the service. It exists only in
+ * the types.
+ */
+export interface Contract<T> {
+  readonly key: string;
+
+  /** Carries the type of the service. No contract has a value under it. */
+  readonly "~type"?: T;
+}
+
+/** What resolves a service: a container, or one scope of it. */
+export interface Resolver {
+  /**
+   * Returns the service of a contract.
+   *
+   * @throws UnregisteredServiceError when no class is registered under the
+   * contract.
+   * @throws CircularServiceError when the service needs itself to be built.
+   * @throws CaptiveServiceError when a singleton asks for a scoped service.
+   * @throws DisposedError when the container or the scope is disposed.
+   */
+  resolve: <T>(contract: Contract<T>) => T;
+}
+
+/**
+ * The disposal hook of a service. A service that holds a resource, such as a
+ * connection, implements `dispose` to release it. The container awaits it
+ * once: at the end of the scope for a scoped service, and when the container
+ * is disposed for a singleton.
+ */
+export interface Service {
+  dispose?: () => void | Promise<void>;
+}
+
+/**
+ * A class that a container builds a service from. The static `scoped` is the
+ * switch of its lifetime:
+ *
+ * - Absent or `false`, the service is a singleton. The container builds it at
+ *   the first resolve and keeps it. The constructor takes a resolver that
+ *   resolves singletons only.
+ * - `true`, the service is scoped. Each scope builds its own at the first
+ *   resolve. The constructor takes the context of the scope, which also
+ *   resolves.
+ *
+ * ```ts
+ * class RequestAudit implements Audit {
+ *   static readonly scoped = true;
+ *   constructor(ctx: Context) {
+ *     this.caller = ctx.caller;
+ *   }
+ * }
+ * ```
+ *
+ * The constructor is synchronous. A service that needs another resolves it
+ * from its argument.
+ */
+export type ServiceClass<T, C extends Resolver = Resolver> =
+  | { new (ctx: Resolver): T; readonly scoped?: false }
+  | { new (ctx: C): T; readonly scoped: true };
+
+/**
+ * One scope of a container: the lifetime of one unit of work, such as a
+ * request. `context` is what the scope was opened with, plus `resolve`. A
+ * scoped service is built once in the scope. A singleton comes from the
+ * container.
+ */
+export interface Scope<C extends Resolver = Resolver> {
+  readonly context: C;
+
+  /**
+   * Disposes the scoped services that the scope built, the last one first,
+   * and closes the scope. A second call does nothing. Every service is
+   * disposed even when one fails: one failure is thrown as it is, and several
+   * as an `AggregateError`.
+   */
+  dispose: () => Promise<void>;
+}
+
+/**
+ * A registry of service classes by contract. `C` is the context of a scope:
+ * what a scoped service takes in its constructor.
+ */
+export interface Container<C extends Resolver = Resolver> {
+  /**
+   * Registers a class under a contract. The class builds a value that
+   * satisfies the interface of the contract. Returns the container.
+   *
+   * @throws DuplicateServiceError when the contract has a class already.
+   * @throws DisposedError when the container is disposed.
+   */
+  register: <T>(
+    contract: Contract<T>,
+    service: ServiceClass<NoInfer<T>, C>,
+  ) => Container<C>;
+
+  /** Whether a class is registered under the contract. */
+  has: (contract: Contract<unknown>) => boolean;
+
+  /**
+   * Opens a scope. `base` is the context of the scope less its `resolve`,
+   * which the scope adds.
+   */
+  scope: (base: Omit<C, keyof Resolver>) => Scope<C>;
+
+  /**
+   * Disposes the singletons that the container built, the last one first,
+   * and closes the container. A second call does nothing. The errors are as
+   * those of {@link Scope.dispose}.
+   */
+  dispose: () => Promise<void>;
+}

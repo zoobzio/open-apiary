@@ -223,6 +223,29 @@ describe("engineSource", () => {
     expect(source).not.toMatch(/^import .* from "@acme/m);
   });
 
+  it("registers the classes of a services file on the service", () => {
+    const source = engineSource(
+      { endpoints: [] },
+      "@acme/api",
+      "/rt/engine",
+      "/app/server/services.ts",
+    );
+    expect(source).toBe(
+      [
+        'import { makeApiary } from "/rt/engine";',
+        'import services from "/app/server/services.ts";',
+        "",
+        "export const apiary = makeApiary({",
+        "  endpoints: {",
+        "  },",
+        "});",
+        "",
+        "services(apiary);",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("makes a service with no endpoints for an empty manifest", () => {
     expect(
       engineSource({ endpoints: [] }, "@acme/api", "/rt/engine"),
@@ -324,6 +347,21 @@ describe("the module", () => {
     expect(template("#open-apiary/engine")!.getContents()).toBe(
       engineSource(MANIFEST, "@acme/api", "/resolved/./runtime/engine"),
     );
+  });
+
+  it("resolves the services file from the root of the app", () => {
+    mod.setup({ package: "@acme/api", services: "./server/services.ts" }, nuxt);
+    expect(template("#open-apiary/engine")!.getContents()).toBe(
+      engineSource(
+        MANIFEST,
+        "@acme/api",
+        "/resolved/./runtime/engine",
+        join(ROOT, "server/services.ts"),
+      ),
+    );
+    expect(() =>
+      mod.setup({ package: "@acme/api", services: "" }, nuxt),
+    ).toThrow(/`services` is the path/);
   });
 
   it("imports the package in the module of the service alone", () => {

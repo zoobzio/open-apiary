@@ -10,20 +10,24 @@ names the source, and nothing inferred from the folders.
 ```
 apiary.config.ts      the kit config: the source, the output, the OpenAPI info, the security scheme
 src/schemas.ts        the zod schemas that the endpoints share
+src/contracts.ts      the contracts of the services: the directory, the audit trail
 src/health.ts         GET /health
 src/users/list.ts     GET /users
 src/users/get.ts      GET /users/{id}
 src/users/create.ts   POST /users
 src/users/remove.ts   DELETE /users/{id}
 src/services/clock.ts the clock
-src/services/users.ts the directory, in memory
-src/services/audit.ts the audit trail
 ```
 
-The modules under `src/services` are plain code that the endpoints import.
-open-apiary knows nothing of them. The build writes a module that two
-routes import once, in a shared chunk, so the four user routes hold one
-directory.
+The API names two services by contract, in `src/contracts.ts`: the user
+directory and the audit trail. A handler gets one with
+`ctx.resolve(Users)`. The package holds no class for them. The server that
+hosts the API registers one under each contract, so one server keeps the
+users in memory and another in a database. The build writes the contracts
+as `contracts.mjs`, and the package exports it as `./contracts`.
+
+The clock is plain code that the endpoints import. Every server runs it the
+same way, so it needs no contract.
 
 ## Build
 

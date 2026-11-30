@@ -61,7 +61,7 @@ export const generate = async (
   options: GenerateOptions = {},
 ): Promise<Kit> => {
   const root = resolve(options.cwd ?? process.cwd());
-  const { source, outDir } = validateConfig(config, root);
+  const { source, outDir, contracts } = validateConfig(config, root);
   const found = await scan(source);
   const endpoints = validateSource(found, config, root);
   const openapi = derive(endpoints, config, options, root);
@@ -71,6 +71,7 @@ export const generate = async (
     root,
     outDir,
     files: found.files,
+    ...(contracts !== undefined && { contracts }),
   };
 };
 

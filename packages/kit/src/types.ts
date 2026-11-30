@@ -50,6 +50,16 @@ export interface KitConfig {
    * in the `security` of its operation.
    */
   security?: string;
+
+  /**
+   * The file that exports the contracts of the services of the API, relative
+   * to the project root. The build writes it as `contracts.mjs`, with its
+   * declaration, beside the bundle. A server imports the contracts from it
+   * to register a class under each one. The route modules import the same
+   * module, so the output holds each contract once. Without it, the build
+   * writes no contracts module.
+   */
+  contracts?: string;
 }
 
 /** One endpoint that the scan found. */
@@ -94,6 +104,9 @@ export interface Kit {
 
   /** The absolute path of every source file that the scan imported. */
   files: string[];
+
+  /** The absolute path of the contracts file, when the config names one. */
+  contracts?: string;
 }
 
 /** The options of {@link generate}: the project root and the identity of the project. */

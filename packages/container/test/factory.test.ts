@@ -1,0 +1,315 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+
+import type { Resolver, Service } from "../src";
+
+import {
+  CaptiveServiceError,
+  CircularServiceError,
+  ContainerService,
+  DisposedError,
+  DuplicateServiceError,
+  UnregisteredServiceError,
+  contract,
+  makeContainer,
+} from "../src";
+
+/** The context of a scope in the tests: a name, and the resolver. */
+interface Ctx extends Resolver {
+  readonly name: string;
+}
+
+interface Clock {
+  now(): number;
+}
+const Clock = contract<Clock>("clock");
+
+interface Greeter {
+  greet(): string;
+}
+const Greeter = contract<Greeter>("greeter");
+
+/** A singleton that counts how often it is built. */
+class FixedClock implements Clock {
+  static built = 0;
+  constructor() {
+    FixedClock.built += 1;
+  }
+  now(): number {
+    return 42;
+  }
+}
+
+/** A scoped service that reads its context and a singleton. */
+class ScopedGreeter implements Greeter {
+  static readonly scoped = true;
+  private readonly clock: Clock;
+  constructor(private readonly ctx: Ctx) {
+    this.clock = ctx.resolve(Clock);
+  }
+  greet(): string {
+    return `${this.ctx.name} at ${this.clock.now()}`;
+  }
+}
+
+/** Makes a class that records its disposal under a label. */
+const tracked = (label: string, log: string[], scoped: boolean) =>
+  scoped
+    ? class implements Service {
+        static readonly scoped = true;
+        dispose = (): void => {
+          log.push(label);
+        };
+      }
+    : class implements Service {
+        dispose = async (): Promise<void> => {
+          await Promise.resolve();
+          log.push(label);
+        };
+      };
+
+describe("contract", () => {
+  it("holds its key and is frozen", () => {
+    expect(Clock).toEqual({ key: "clock" });
+    expect(Object.isFrozen(Clock)).toBe(true);
+  });
+
+  it("rejects an empty key", () => {
+    expect(() => contract("")).toThrow(TypeError);
+  });
+});
+
+describe("a singleton", () => {
+  it("is built at the first resolve, and once", () => {
+    FixedClock.built = 0;
+    const container = makeContainer<Ctx>().register(Clock, FixedClock);
+    expect(FixedClock.built).toBe(0);
+
+    const one = container.scope({ name: "one" });
+    const two = container.scope({ name: "two" });
+    const clock = one.context.resolve(Clock);
+    expect(two.context.resolve(Clock)).toBe(clock);
+    expect(FixedClock.built).toBe(1);
+    expectTypeOf(clock).toEqualTypeOf<Clock>();
+  });
+
+  it("cannot resolve a scoped service", () => {
+    class Holder {
+      constructor(ctx: Resolver) {
+        ctx.resolve(Greeter);
+      }
+    }
+    const Holder_ = contract<Holder>("holder");
+    const container = makeContainer<Ctx>()
+      .register(Clock, FixedClock)
+      .register(Greeter, ScopedGreeter)
+      .register(Holder_, Holder);
+    const { context } = container.scope({ name: "one" });
+    expect(() => context.resolve(Holder_)).toThrow(CaptiveServiceError);
+  });
+});
+
+describe("a scoped service", () => {
+  const container = makeContainer<Ctx>()
+    .register(Clock, FixedClock)
+    .register(Greeter, ScopedGreeter);
+
+  it("is built once in a scope, from the context of the scope", () => {
+    const { context } = container.scope({ name: "one" });
+    const greeter = context.resolve(Greeter);
+    expect(greeter.greet()).toBe("one at 42");
+    expect(context.resolve(Greeter)).toBe(greeter);
+  });
+
+  it("is built again in another scope", () => {
+    const one = container.scope({ name: "one" }).context.resolve(Greeter);
+    const two = container.scope({ name: "two" }).context.resolve(Greeter);
+    expect(two).not.toBe(one);
+    expect(two.greet()).toBe("two at 42");
+  });
+
+  it("resolves through a destructured resolve", () => {
+    const { resolve } = container.scope({ name: "one" }).context;
+    expect(resolve(Greeter).greet()).toBe("one at 42");
+  });
+});
+
+describe("register", () => {
+  it("rejects a second class under one contract", () => {
+    const container = makeContainer().register(Clock, FixedClock);
+    expect(() => container.register(Clock, FixedClock)).toThrow(
+      DuplicateServiceError,
+    );
+  });
+
+  it("matches a contract by its key", () => {
+    const container = makeContainer().register(Clock, FixedClock);
+    const again = contract<Clock>("clock");
+    expect(container.has(again)).toBe(true);
+    expect(container.has(Greeter)).toBe(false);
+    expect(container.scope({}).context.resolve(again).now()).toBe(42);
+  });
+
+  it("rejects a class that does not satisfy the contract", () => {
+    class Broken {
+      later(): number {
+        return 0;
+      }
+    }
+    // @ts-expect-error -- `Broken` has no `now`
+    makeContainer().register(Clock, Broken);
+  });
+});
+
+describe("resolve", () => {
+  it("throws for a contract with no class", () => {
+    const { context } = makeContainer().scope({});
+    expect(() => context.resolve(Clock)).toThrow(UnregisteredServiceError);
+    expect(() => context.resolve(Clock)).toThrow(/"clock"/);
+  });
+
+  it("throws for a cycle, with its path", () => {
+    const A = contract<object>("a");
+    const B = contract<object>("b");
+    const container = makeContainer()
+      .register(
+        A,
+        class {
+          constructor(ctx: Resolver) {
+            ctx.resolve(B);
+          }
+        },
+      )
+      .register(
+        B,
+        class {
+          constructor(ctx: Resolver) {
+            ctx.resolve(A);
+          }
+        },
+      );
+    const { context } = container.scope({});
+    let caught: unknown;
+    try {
+      context.resolve(A);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CircularServiceError);
+    expect((caught as CircularServiceError).path).toEqual(["a", "b", "a"]);
+    // The failure leaves no service half built.
+    expect(() => context.resolve(B)).toThrow(CircularServiceError);
+  });
+
+  it("builds again after a constructor that throws", () => {
+    let fail = true;
+    const Flaky = contract<object>("flaky");
+    const container = makeContainer().register(
+      Flaky,
+      class {
+        constructor() {
+          if (fail) {
+            throw new Error("down");
+          }
+        }
+      },
+    );
+    const { context } = container.scope({});
+    expect(() => context.resolve(Flaky)).toThrow("down");
+    fail = false;
+    expect(context.resolve(Flaky)).toBeDefined();
+  });
+});
+
+describe("dispose", () => {
+  const A = contract<Service>("a");
+  const B = contract<Service>("b");
+  const S = contract<Service>("s");
+
+  it("disposes the scoped services of a scope, the last one first", async () => {
+    const log: string[] = [];
+    const container = makeContainer()
+      .register(A, tracked("a", log, true))
+      .register(B, tracked("b", log, true))
+      .register(S, tracked("s", log, false));
+    const scope = container.scope({});
+    scope.context.resolve(A);
+    scope.context.resolve(B);
+    scope.context.resolve(S);
+
+    await scope.dispose();
+    expect(log).toEqual(["b", "a"]);
+    expect(() => scope.context.resolve(A)).toThrow(DisposedError);
+
+    await scope.dispose();
+    expect(log).toEqual(["b", "a"]);
+  });
+
+  it("disposes only what was built", async () => {
+    const log: string[] = [];
+    const container = makeContainer().register(A, tracked("a", log, true));
+    await container.scope({}).dispose();
+    expect(log).toEqual([]);
+  });
+
+  it("disposes the singletons with the container", async () => {
+    const log: string[] = [];
+    const container = makeContainer()
+      .register(S, tracked("s", log, false))
+      .register(A, tracked("a", log, true));
+    const scope = container.scope({});
+    scope.context.resolve(S);
+
+    await container.dispose();
+    expect(log).toEqual(["s"]);
+    expect(() => scope.context.resolve(S)).toThrow(DisposedError);
+    expect(() => scope.context.resolve(A)).toThrow(DisposedError);
+    expect(() => container.register(B, tracked("b", log, false))).toThrow(
+      DisposedError,
+    );
+  });
+
+  it("disposes every service when one fails", async () => {
+    const log: string[] = [];
+    const failing = class implements Service {
+      static readonly scoped = true;
+      dispose = (): void => {
+        throw new Error("stuck");
+      };
+    };
+    const container = makeContainer()
+      .register(A, tracked("a", log, true))
+      .register(B, failing);
+    const scope = container.scope({});
+    scope.context.resolve(A);
+    scope.context.resolve(B);
+    await expect(scope.dispose()).rejects.toThrow("stuck");
+    expect(log).toEqual(["a"]);
+  });
+
+  it("throws several failures as one AggregateError", async () => {
+    const failing = () =>
+      class implements Service {
+        static readonly scoped = true;
+        dispose = (): void => {
+          throw new Error("stuck");
+        };
+      };
+    const container = makeContainer()
+      .register(A, failing())
+      .register(B, failing());
+    const scope = container.scope({});
+    scope.context.resolve(A);
+    scope.context.resolve(B);
+    await expect(scope.dispose()).rejects.toBeInstanceOf(AggregateError);
+  });
+});
+
+describe("makeContainer", () => {
+  it("builds a ContainerService, whose members work apart from it", () => {
+    const container = makeContainer();
+    expect(container).toBeInstanceOf(ContainerService);
+    const { register, has } = container;
+    expect(register(Clock, FixedClock)).toBe(container);
+    expect(has(Clock)).toBe(true);
+  });
+});

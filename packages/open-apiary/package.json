@@ -26,6 +26,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@open-apiary/container": "workspace:*",
     "@open-apiary/core": "workspace:*",
     "@open-apiary/schema": "workspace:*"
   },

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Resolver } from "@open-apiary/container";
 import type { DEFINITION, METHODS } from "./constant";
 
 /** An HTTP method that `apiary` defines. */
@@ -82,9 +83,16 @@ export interface Operation {
 
 /**
  * The context of one call of a handler. `caller` is who calls. `endpoint`
- * names the endpoint. A handler gets everything else by import.
+ * names the endpoint. `resolve` returns the service of a contract, from the
+ * classes that the server registered, and throws when the contract has none.
+ * A scoped service is built once for the call, and takes this context in its
+ * constructor.
+ *
+ * ```ts
+ * .handle((ctx, input) => ctx.resolve(Users).find(input.path.id))
+ * ```
  */
-export interface Context {
+export interface Context extends Resolver {
   readonly caller: Caller;
   readonly endpoint: Operation;
 }

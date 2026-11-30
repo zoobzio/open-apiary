@@ -19,6 +19,12 @@ export const MANIFEST = "manifest.json";
 /** The directory of the route modules in the output directory. */
 export const ROUTES = "routes";
 
+/**
+ * The name of the contracts module in the output directory, with no
+ * extension. A build writes it when the config names a contracts file.
+ */
+export const CONTRACTS = "contracts";
+
 /** The version of the OpenAPI specification that the kit writes. */
 export const OPENAPI_VERSION = "3.1.0";
 

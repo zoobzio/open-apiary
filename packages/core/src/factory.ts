@@ -3,10 +3,12 @@ import type {
   Bundle,
   BundleEntry,
   Caller,
+  Context,
   ManifestEntry,
 } from "@open-apiary/schema";
 import type { Apiary, ApiaryOptions, RawInput, Result } from "./types";
 
+import { makeContainer } from "@open-apiary/container";
 import { ApiaryError, isEndpoint } from "@open-apiary/schema";
 
 import { InvalidRouteModuleError, UnknownEndpointError } from "./error";
@@ -28,7 +30,10 @@ const dataOf = (entry: BundleEntry): ManifestEntry => {
  * import bundle from "@acme/api";
  * import document from "@acme/api/openapi.json" with { type: "json" };
  *
- * const apiary = makeApiary(bundle, { document });
+ * const apiary = makeApiary(bundle, { document }).register(
+ *   Users,
+ *   MemoryUsers,
+ * );
  * const { status, body } = await apiary.respond(
  *   "getUsersById",
  *   { path: { id } },
@@ -37,13 +42,18 @@ const dataOf = (entry: BundleEntry): ManifestEntry => {
  * ```
  *
  * @param bundle - The bundle.
- * @param options - The authorization function and the OpenAPI document.
+ * @param options - The authorization function, the OpenAPI document, and
+ * the container.
  * @returns The service.
  */
 export const makeApiary = <B extends Bundle>(
   bundle: B,
   options: ApiaryOptions = {},
 ): Apiary<B> => {
+  /** The container of the service, and the options of each call with it. */
+  const container = options.container ?? makeContainer<Context>();
+  const run = { ...options, container };
+
   /** The load of each endpoint that a call asked for, by operation id. */
   const loads = new Map<string, Promise<AnyEndpoint>>();
 
@@ -90,7 +100,7 @@ export const makeApiary = <B extends Bundle>(
     id: string,
     raw: RawInput,
     caller: Caller,
-  ): Promise<Result<unknown>> => invoke(await load(id), raw, caller, options);
+  ): Promise<Result<unknown>> => invoke(await load(id), raw, caller, run);
 
   const respond = async (
     id: string,
@@ -99,7 +109,7 @@ export const makeApiary = <B extends Bundle>(
   ): Promise<Result<unknown>> => {
     const loaded = await load(id);
     try {
-      return await invoke(loaded, raw, caller, options);
+      return await invoke(loaded, raw, caller, run);
     } catch (error) {
       if (error instanceof ApiaryError) {
         return {
@@ -111,12 +121,18 @@ export const makeApiary = <B extends Bundle>(
     }
   };
 
-  return {
+  const apiary: Apiary<B> = {
     endpoints,
     document: options.document,
     endpoint,
     load: load as Apiary<B>["load"],
     invoke: call as Apiary<B>["invoke"],
     respond,
+    register: (contract, service) => {
+      container.register(contract, service);
+      return apiary;
+    },
+    dispose: () => container.dispose(),
   };
+  return apiary;
 };

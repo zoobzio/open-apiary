@@ -4,11 +4,13 @@ import { join } from "node:path";
 
 import { build as obuild } from "obuild";
 
+import { CONTRACTS } from "./constant";
 import { entryPath, routeName } from "./emit";
 
 /**
  * The inputs of the bundler, by output name. `index` is the entry module.
- * `routes/<id>` is the source file of one endpoint.
+ * `routes/<id>` is the source file of one endpoint. `contracts` is the
+ * contracts file, when the config names one.
  */
 export const inputs = (kit: Kit): { [name: string]: string } => {
   const map: { [name: string]: string } = {
@@ -16,6 +18,9 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
   };
   for (const endpoint of kit.endpoints) {
     map[routeName(endpoint.id)] = endpoint.file;
+  }
+  if (kit.contracts !== undefined) {
+    map[CONTRACTS] = kit.contracts;
   }
   return map;
 };
@@ -28,6 +33,8 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
  *   dynamic import for each route module.
  * - `routes/<id>.mjs`, one module for each endpoint. Its default export is
  *   the endpoint.
+ * - `contracts.mjs`, the contracts of the services, when the config names a
+ *   contracts file. A server imports it to register its service classes.
  * - `_chunks/*.mjs`, the code that two or more route modules import. The
  *   bundler writes each shared module once, so the route modules that import
  *   it share one instance at runtime.

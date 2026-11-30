@@ -40,6 +40,25 @@ describe("validateConfig", () => {
     expect(() => validateConfig(secured, PROJECT)).not.toThrow();
   });
 
+  it("resolves a contracts file against the root", () => {
+    expect(
+      validateConfig({ source: "./src", contracts: "src/helpers.ts" }, PROJECT)
+        .contracts,
+    ).toBe(join(PROJECT, "src", "helpers.ts"));
+  });
+
+  it.each(["", "./src", "./src/nowhere.ts"])(
+    "rejects the contracts %j, which is not a file",
+    (contracts) => {
+      const error = thrown(
+        () => validateConfig({ source: "./src", contracts }, PROJECT),
+        InvalidConfigError,
+      );
+      expect(error.issues).toHaveLength(1);
+      expect(error.issues[0]).toContain("`contracts`");
+    },
+  );
+
   it("rejects an empty source", () => {
     expect(() => validateConfig({ source: "" }, PROJECT)).toThrow(
       InvalidConfigError,

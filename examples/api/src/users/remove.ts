@@ -1,19 +1,20 @@
 import { apiary, ApiaryError } from "open-apiary";
 import { z } from "zod";
 
+import { Audit, Users } from "../contracts";
 import { Problem } from "../schemas";
-import { users } from "../services/users";
 
 /** Removes a user. The status is 204, with no body. */
 export default apiary
   .DELETE("/users/{id}", { path: z.object({ id: z.uuid() }) }, z.undefined())
-  .handle((_ctx, input) => {
-    if (!users.remove(input.path.id)) {
+  .handle((ctx, input) => {
+    if (!ctx.resolve(Users).remove(input.path.id)) {
       throw new ApiaryError(404, "no such user", {
         error: "not_found",
         message: `no user with id ${input.path.id}`,
       });
     }
+    ctx.resolve(Audit).note(`removed ${input.path.id}`);
     return undefined;
   })
   .withStatus(204)

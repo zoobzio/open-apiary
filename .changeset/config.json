@@ -13,6 +13,7 @@
     [
       "open-apiary",
       "@open-apiary/core",
+      "@open-apiary/container",
       "@open-apiary/kit",
       "@open-apiary/schema",
       "@open-apiary/testing",

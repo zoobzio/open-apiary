@@ -1,14 +1,14 @@
 import { apiary, ApiaryError } from "open-apiary";
 import { z } from "zod";
 
+import { Users } from "../contracts";
 import { Problem, User } from "../schemas";
-import { users } from "../services/users";
 
 /** Returns one user. A missing user is a 404. */
 export default apiary
   .GET("/users/{id}", { path: z.object({ id: z.uuid() }) }, User)
-  .handle((_ctx, input) => {
-    const user = users.find(input.path.id);
+  .handle((ctx, input) => {
+    const user = ctx.resolve(Users).find(input.path.id);
     if (user === undefined) {
       throw new ApiaryError(404, "no such user", {
         error: "not_found",

@@ -25,6 +25,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@open-apiary/container": "workspace:*"
+  },
   "peerDependencies": {
     "zod": "catalog:peers"
   },

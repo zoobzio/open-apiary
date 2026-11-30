@@ -10,6 +10,7 @@ of a request is.
 ```
 src/app.ts      the service, the h3 app with its router, and a 404 for the rest
 src/auth.ts     the caller of a request, from its bearer token
+src/services.ts the classes of the services: the directory, the audit trail
 src/server.ts   the Node server over the app
 ```
 
@@ -51,9 +52,12 @@ curl localhost:3000/api/users \
 import bundle from "@open-apiary/example-api";
 import document from "@open-apiary/example-api/openapi.json" with { type: "json" };
 import { createApiaryRouter } from "@open-apiary/h3";
+import { Audit, Users } from "@open-apiary/example-api/contracts";
 import { makeApiary } from "open-apiary";
 
-const apiary = makeApiary(bundle, { document });
+const apiary = makeApiary(bundle, { document })
+  .register(Users, MemoryUsers)
+  .register(Audit, RequestAudit);
 
 app.use(createApiaryRouter(apiary, { base: "/api", caller: callerOf }));
 ```
@@ -61,5 +65,11 @@ app.use(createApiaryRouter(apiary, { base: "/api", caller: callerOf }));
 The bundle has the data of each endpoint and a function that imports its
 route module. The service holds them. The router registers one route for
 each endpoint, and the service imports a module at the first request to its
-route. The users are in memory, in a module that
-the user routes share, so a user that one route makes, another route finds.
+route.
+
+The API names its services by contract, and the server registers a class
+under each. `MemoryUsers` is a singleton: the service builds it at the first
+request that resolves it, so a user that one route makes, another route
+finds. `RequestAudit` has `static readonly scoped = true`: each request
+builds its own from the context of the call, so it knows the caller, and its
+`dispose` writes the notes of the request when the handler ends.

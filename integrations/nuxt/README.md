@@ -22,6 +22,19 @@ export default defineNuxtConfig({
 - `package` names the package that `apiary build` produced. It exports
   `./manifest.json`, `./openapi.json`, and `./routes/*`.
 - `base` is the path the API mounts at. The default is `/api`.
+- `services` is the file that registers the service classes of the API,
+  relative to the root of the app. Its default export takes the service.
+  The module calls it once, when the server makes the service.
+
+```ts
+// server/services.ts
+import type { Apiary } from "open-apiary";
+import { Users } from "@acme/api/contracts";
+
+export default (apiary: Apiary) => {
+  apiary.register(Users, PostgresUsers);
+};
+```
 
 The module reads the manifest of the package at build time. It makes one
 `Apiary` service for the server, in a virtual module, over the data of the

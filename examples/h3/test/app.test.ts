@@ -2,6 +2,7 @@ import { toWebHandler } from "h3";
 import { describe, expect, it } from "vitest";
 
 import { makeApp } from "../src/app.ts";
+import { trail } from "../src/services.ts";
 
 const handle = toWebHandler(makeApp());
 
@@ -90,6 +91,10 @@ describe("the h3 example", () => {
     const res = await send(`/api/users/${id}`, { token: "reader-token" });
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe("not_found");
+  });
+
+  it("writes the notes of each request to the trail when the request ends", () => {
+    expect(trail).toEqual([`writer: created ${id}`, `writer: removed ${id}`]);
   });
 
   it("serves the document and the docs page", async () => {

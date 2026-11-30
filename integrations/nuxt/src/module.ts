@@ -3,7 +3,7 @@ import type { Manifest, ManifestEntry } from "open-apiary";
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
   addServerHandler,
@@ -22,17 +22,35 @@ import { ENGINE, OPENAPI, OPTIONS, ROUTES } from "./constant";
  *   reads its `manifest.json` at build time and makes one service over its
  *   route modules.
  * - `base` is the path that the API mounts at. Defaults to `/api`.
+ * - `services` is the file that registers the service classes of the API,
+ *   relative to the root of the app. Its default export takes the service,
+ *   and the module calls it once, when the server makes the service.
  *
  * ```ts
  * export default defineNuxtConfig({
  *   modules: ["@open-apiary/nuxt"],
- *   openApiary: { package: "@acme/api", base: "/api" },
+ *   openApiary: {
+ *     package: "@acme/api",
+ *     base: "/api",
+ *     services: "./server/services.ts",
+ *   },
  * });
+ * ```
+ *
+ * ```ts
+ * // server/services.ts
+ * import type { Apiary } from "open-apiary";
+ * import { Users } from "@acme/api/contracts";
+ *
+ * export default (apiary: Apiary) => {
+ *   apiary.register(Users, PostgresUsers);
+ * };
  * ```
  */
 export interface ModuleOptions {
   package?: string;
   base?: string;
+  services?: string;
 }
 
 /** One server handler that the module registers for an endpoint. */
@@ -86,19 +104,26 @@ export const routesOf = (
  * package. Each import is dynamic and names one route module, so Nitro
  * makes a chunk for each endpoint, and the service loads a chunk at the
  * first request to its route. The module does not import the entry of the
- * package.
+ * package. With a services file, the module imports its default export and
+ * calls it with the service, so the classes are registered before the first
+ * call.
  *
  * @param manifest - The manifest of the package.
  * @param pkg - The name of the package.
  * @param runtime - The path of the runtime module that makes the service.
+ * @param services - The path of the file that registers the service classes.
  */
 export const engineSource = (
   manifest: Manifest,
   pkg: string,
   runtime: string,
+  services?: string,
 ): string => {
   const lines = [
     `import { makeApiary } from ${JSON.stringify(runtime)};`,
+    ...(services === undefined
+      ? []
+      : [`import services from ${JSON.stringify(services)};`]),
     "",
     "export const apiary = makeApiary({",
     "  endpoints: {",
@@ -116,6 +141,9 @@ export const engineSource = (
     lines.push("    },");
   }
   lines.push("  },", "});", "");
+  if (services !== undefined) {
+    lines.push("services(apiary);", "");
+  }
   return lines.join("\n");
 };
 
@@ -224,10 +252,23 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       handler: resolver.resolve("./runtime/docs"),
     });
 
+    if (
+      options.services !== undefined &&
+      (typeof options.services !== "string" || options.services === "")
+    ) {
+      throw new Error(
+        "@open-apiary/nuxt: `services` is the path of the file that registers the service classes",
+      );
+    }
+    const services =
+      options.services === undefined
+        ? undefined
+        : resolve(root, options.services);
+
     const engine = resolver.resolve("./runtime/engine");
     addServerTemplate({
       filename: ENGINE,
-      getContents: () => engineSource(manifest, pkg, engine),
+      getContents: () => engineSource(manifest, pkg, engine, services),
     });
 
     const runtime = resolver.resolve("./runtime/route");

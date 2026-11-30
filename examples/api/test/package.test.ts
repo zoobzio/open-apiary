@@ -4,9 +4,23 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { generate, manifest as manifestOf } from "@open-apiary/kit";
 import { mockCaller } from "@open-apiary/testing";
-import { ApiaryError, ForbiddenError, invoke, isEndpoint } from "open-apiary";
+import type { Context } from "open-apiary";
+import type {
+  Audit as AuditService,
+  Users as UsersService,
+} from "../.dist/contracts.mjs";
+
+import {
+  ApiaryError,
+  ForbiddenError,
+  UnregisteredServiceError,
+  invoke as call,
+  isEndpoint,
+  makeContainer,
+} from "open-apiary";
 
 import config from "../apiary.config";
+import { Audit, Users } from "../.dist/contracts.mjs";
 import bundle, { endpoints } from "../.dist/index.mjs";
 import manifest from "../.dist/manifest.json";
 import document from "../.dist/openapi.json";
@@ -26,6 +40,47 @@ const IDS = [
   "getUsersById",
   "postUsers",
 ];
+
+/** A user, as the directory holds it. */
+type User = ReturnType<UsersService["create"]>;
+
+/** The directory of the tests, in memory. */
+class FakeUsers implements UsersService {
+  private readonly users = new Map<string, User>();
+  list = (): User[] => [...this.users.values()];
+  find = (id: string): User | undefined => this.users.get(id);
+  create = (input: { name: string; email: string }): User => {
+    const user = {
+      id: crypto.randomUUID(),
+      ...input,
+      createdAt: new Date().toISOString(),
+    };
+    this.users.set(user.id, user);
+    return user;
+  };
+  remove = (id: string): boolean => this.users.delete(id);
+}
+
+/** What the audit trails of the calls noted. */
+const notes: string[] = [];
+
+/** The audit trail of one call of the tests. */
+class FakeAudit implements AuditService {
+  static readonly scoped = true;
+  constructor(private readonly ctx: Context) {}
+  note(action: string): void {
+    notes.push(`${String(this.ctx.caller.subject)}: ${action}`);
+  }
+}
+
+/** The container of the tests, with a class for each contract of the package. */
+const container = makeContainer<Context>()
+  .register(Users, FakeUsers)
+  .register(Audit, FakeAudit);
+
+/** Calls one endpoint with the services of the tests. */
+const invoke = ((endpoint, raw, caller) =>
+  call(endpoint, raw, caller, { container })) as typeof call;
 
 /** An operation of the document, by id. */
 const operation = (id: string): Record<string, unknown> => {
@@ -94,9 +149,16 @@ describe("the built package", () => {
     expect(health).not.toContain("users");
     const get = await readFile(`${DIST}routes/getUsersById.mjs`, "utf8");
     const list = await readFile(`${DIST}routes/getUsers.mjs`, "utf8");
-    const chunk = /from "(\.\.\/_chunks\/users[^"]*)"/.exec(get)?.[1];
-    expect(chunk).toBeDefined();
-    expect(list).toContain(`from "${chunk}"`);
+    expect(health).not.toContain("contracts");
+    // The user routes and the server import one contracts module.
+    expect(get).toContain('from "../contracts.mjs"');
+    expect(list).toContain('from "../contracts.mjs"');
+  });
+
+  it("exports the contracts of the services, by their keys", () => {
+    expect(pkg.exports["./contracts"].import).toBe("./.dist/contracts.mjs");
+    expect(Users.key).toBe("users");
+    expect(Audit.key).toBe("audit");
   });
 });
 
@@ -207,11 +269,18 @@ describe("the routes", () => {
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(Number.isNaN(Date.parse(body.createdAt))).toBe(false);
     userId = body.id;
+    expect(notes).toEqual([`writer: created ${userId}`]);
+  });
+
+  it("fails a call on a server that registered no class", async () => {
+    await expect(call(await route("getUsers"), {}, reader)).rejects.toThrow(
+      UnregisteredServiceError,
+    );
   });
 
   it("finds in one route the user that another route made", async () => {
-    // The two route modules import the directory from one shared chunk, so
-    // they hold one instance of it.
+    // The directory is a singleton of the container, so the two routes
+    // resolve one instance of it.
     const { status, body } = await invoke(
       await route("getUsersById"),
       { path: { id: userId } },

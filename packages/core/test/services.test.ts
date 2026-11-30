@@ -1,0 +1,210 @@
+import type { Service } from "@open-apiary/container";
+import type { Bundle, Context } from "@open-apiary/schema";
+
+import {
+  DisposedError,
+  DuplicateServiceError,
+  UnregisteredServiceError,
+  makeContainer,
+} from "@open-apiary/container";
+import { ApiaryError, apiary as define } from "@open-apiary/schema";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { z } from "zod";
+
+import { makeApiary } from "../src/factory";
+import { invoke } from "../src/invoke";
+import { anonymous } from "./fixture";
+
+/** A counter of the calls of the API: a singleton. */
+interface Counter {
+  next(): number;
+}
+const Counter = define.contract<Counter>("counter");
+
+/** What one call knows of itself: a scoped service. */
+interface Trace {
+  describe(): string;
+}
+const Trace = define.contract<Trace>("trace");
+
+/** What the tests read after a call. */
+const log: string[] = [];
+
+class MemoryCounter implements Counter, Service {
+  private count = 0;
+  next(): number {
+    this.count += 1;
+    return this.count;
+  }
+  dispose(): void {
+    log.push("counter disposed");
+  }
+}
+
+class CallTrace implements Trace, Service {
+  static readonly scoped = true;
+  private readonly n: number;
+  constructor(private readonly ctx: Context) {
+    this.n = ctx.resolve(Counter).next();
+  }
+  describe(): string {
+    const subject = String(this.ctx.caller.subject ?? "anonymous");
+    return `${this.ctx.endpoint.id} #${this.n} by ${subject}`;
+  }
+  async dispose(): Promise<void> {
+    await Promise.resolve();
+    log.push(`trace ${this.n} disposed`);
+  }
+}
+
+/** Resolves the trace twice, so the test sees one instance in a call. */
+const trace = define
+  .GET("/trace", {}, z.object({ trace: z.string(), same: z.boolean() }))
+  .handle((ctx) => {
+    const one = ctx.resolve(Trace);
+    expectTypeOf(one).toEqualTypeOf<Trace>();
+    return { trace: one.describe(), same: ctx.resolve(Trace) === one };
+  });
+
+/** Resolves the trace, then fails. */
+const fail = define.GET("/fail", {}, z.null()).handle((ctx) => {
+  ctx.resolve(Trace);
+  throw new ApiaryError(409, "no");
+});
+
+const bundle = {
+  endpoints: {
+    getTrace: {
+      id: "getTrace",
+      method: "GET",
+      route: "/trace",
+      status: 200,
+      scopes: [],
+      tags: [],
+      load: () => Promise.resolve({ default: trace }),
+    },
+    getFail: {
+      id: "getFail",
+      method: "GET",
+      route: "/fail",
+      status: 200,
+      scopes: [],
+      tags: [],
+      load: () => Promise.resolve({ default: fail }),
+    },
+  },
+} satisfies Bundle;
+
+describe("a service with registered classes", () => {
+  it("resolves a scoped service once for a call, and again for the next", async () => {
+    log.length = 0;
+    const apiary = makeApiary(bundle)
+      .register(Counter, MemoryCounter)
+      .register(Trace, CallTrace);
+
+    const first = await apiary.invoke("getTrace", {}, anonymous);
+    expect(first.body).toEqual({
+      trace: "getTrace #1 by anonymous",
+      same: true,
+    });
+    // The scoped service ends with the call. The singleton stays.
+    expect(log).toEqual(["trace 1 disposed"]);
+
+    const second = await apiary.invoke(
+      "getTrace",
+      {},
+      { scopes: [], subject: "ada" },
+    );
+    expect(second.body.trace).toBe("getTrace #2 by ada");
+    expect(log).toEqual(["trace 1 disposed", "trace 2 disposed"]);
+  });
+
+  it("disposes the scope of a handler that throws, and keeps its error", async () => {
+    log.length = 0;
+    const apiary = makeApiary(bundle)
+      .register(Counter, MemoryCounter)
+      .register(Trace, CallTrace);
+    await expect(apiary.respond("getFail", {}, anonymous)).resolves.toEqual({
+      status: 409,
+      body: { error: "no" },
+    });
+    expect(log).toEqual(["trace 1 disposed"]);
+  });
+
+  it("throws from the handler for a contract with no class", async () => {
+    const apiary = makeApiary(bundle).register(Counter, MemoryCounter);
+    const call = apiary.respond("getTrace", {}, anonymous);
+    await expect(call).rejects.toThrow(UnregisteredServiceError);
+    await expect(call).rejects.toMatchObject({ key: "trace" });
+  });
+
+  it("rejects a second class under one contract", () => {
+    const apiary = makeApiary(bundle).register(Counter, MemoryCounter);
+    expect(() => apiary.register(Counter, MemoryCounter)).toThrow(
+      DuplicateServiceError,
+    );
+  });
+
+  it("rejects a class that does not satisfy the contract", () => {
+    // @ts-expect-error -- `CallTrace` has no `next`
+    makeApiary(bundle).register(Counter, CallTrace);
+  });
+
+  it("disposes the singletons with the service", async () => {
+    log.length = 0;
+    const apiary = makeApiary(bundle)
+      .register(Counter, MemoryCounter)
+      .register(Trace, CallTrace);
+    await apiary.invoke("getTrace", {}, anonymous);
+    await apiary.dispose();
+    expect(log).toEqual(["trace 1 disposed", "counter disposed"]);
+    await expect(apiary.invoke("getTrace", {}, anonymous)).rejects.toThrow(
+      DisposedError,
+    );
+  });
+
+  it("takes the container of the options", async () => {
+    const container = makeContainer<Context>()
+      .register(Counter, MemoryCounter)
+      .register(Trace, CallTrace);
+    const apiary = makeApiary(bundle, { container });
+    const { body } = await apiary.invoke("getTrace", {}, anonymous);
+    expect(body.trace).toBe("getTrace #1 by anonymous");
+  });
+});
+
+describe("invoke with one endpoint", () => {
+  it("resolves from the container of the options", async () => {
+    const container = makeContainer<Context>()
+      .register(Counter, MemoryCounter)
+      .register(Trace, CallTrace);
+    const { body } = await invoke(trace, {}, anonymous, { container });
+    expect(body).toEqual({ trace: "getTrace #1 by anonymous", same: true });
+  });
+
+  it("has no service without a container", async () => {
+    await expect(invoke(trace, {}, anonymous)).rejects.toThrow(
+      UnregisteredServiceError,
+    );
+  });
+
+  it("throws the error of a dispose after a handler that returned", async () => {
+    class Stuck implements Trace, Service {
+      static readonly scoped = true;
+      describe(): string {
+        return "stuck";
+      }
+      dispose(): void {
+        throw new Error("stuck");
+      }
+    }
+    const container = makeContainer<Context>().register(Trace, Stuck);
+    await expect(invoke(trace, {}, anonymous, { container })).rejects.toThrow(
+      "stuck",
+    );
+    // After a handler that threw, the error of the handler wins.
+    await expect(
+      invoke(fail, {}, anonymous, { container }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+});

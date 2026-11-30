@@ -12,6 +12,8 @@ import type {
   ValidatorsOf,
 } from "./types";
 
+import { contract } from "@open-apiary/container";
+
 import { DEFAULT_STATUS, DEFINITION } from "./constant";
 
 /**
@@ -92,6 +94,16 @@ const define =
  *   .withScopes("users:read")
  *   .withTags("users");
  * ```
+ *
+ * `contract` makes the contract of a service: the token that a server
+ * registers a class under, and that a handler resolves with `ctx.resolve`.
+ *
+ * ```ts
+ * export interface Users {
+ *   find(id: string): User | undefined;
+ * }
+ * export const Users = apiary.contract<Users>("users");
+ * ```
  */
 export const apiary = {
   GET: define("GET"),
@@ -99,6 +111,7 @@ export const apiary = {
   PUT: define("PUT"),
   PATCH: define("PATCH"),
   DELETE: define("DELETE"),
+  contract,
 };
 
 /** Whether a value is an endpoint: an object with a definition under {@link DEFINITION}. */

@@ -21,17 +21,20 @@ import { makeApiary } from "open-apiary";
 const apiary = makeApiary(bundle, { document });
 ```
 
-| Member                     | Description                                                                                   |
-| -------------------------- | --------------------------------------------------------------------------------------------- |
-| `endpoints`                | The data of each endpoint: id, method, route, status, scopes, tags. A read loads no endpoint. |
-| `endpoint(id)`             | The data of one endpoint.                                                                     |
-| `load(id)`                 | Loads one endpoint. The first call imports its route module. A failed load runs again.        |
-| `invoke(id, raw, caller)`  | Loads the endpoint and runs `invoke` on it. The body is typed from the bundle.                |
-| `respond(id, raw, caller)` | As `invoke`, but an `ApiaryError` becomes `{ status, body }` instead of a throw.              |
-| `document`                 | The OpenAPI document of the options, for the integration to serve.                            |
+| Member                      | Description                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------- |
+| `endpoints`                 | The data of each endpoint: id, method, route, status, scopes, tags. A read loads no endpoint. |
+| `endpoint(id)`              | The data of one endpoint.                                                                     |
+| `load(id)`                  | Loads one endpoint. The first call imports its route module. A failed load runs again.        |
+| `invoke(id, raw, caller)`   | Loads the endpoint and runs `invoke` on it. The body is typed from the bundle.                |
+| `respond(id, raw, caller)`  | As `invoke`, but an `ApiaryError` becomes `{ status, body }` instead of a throw.              |
+| `document`                  | The OpenAPI document of the options, for the integration to serve.                            |
+| `register(contract, Class)` | Registers a service class under a contract, for the handlers to resolve. Returns the service. |
+| `dispose()`                 | Disposes the singletons that the calls built. A server calls it when it shuts down.           |
 
-The options are `authorize`, the authorization function of every call, and
-`document`. An id that the bundle lacks is an `UnknownEndpointError`. A
+The options are `authorize`, the authorization function of every call,
+`document`, and `container`, which replaces the container that the service
+makes. An id that the bundle lacks is an `UnknownEndpointError`. A
 route module whose default export is not an endpoint is an
 `InvalidRouteModuleError`.
 
@@ -71,13 +74,52 @@ try {
    the endpoint. A missing `path`, `query`, or `headers` is an empty object.
    A failure is `InvalidInputError`, status 400, with the issues of every
    part.
-3. It runs the handler with a context: `caller` and `endpoint`.
-4. It parses the value with the output validator. A failure is
+3. It opens a scope of the container and runs the handler with a context:
+   `caller`, `endpoint`, and `resolve`.
+4. It disposes the scope, and with it each scoped service that the handler
+   resolved, whether the handler returned or threw.
+5. It parses the value with the output validator. A failure is
    `InvalidOutputError`, status 500.
 
 The result is `{ status, body }`. The body is typed from the output
 validator of the endpoint. An `ApiaryError` from the handler propagates as
 it is, and so does any other error.
 
-The core knows nothing of what a handler uses. A handler imports its
-database, its clients, and its other code as any module does.
+## Services
+
+A handler imports the code that every server runs the same way. What
+differs by server, such as a database, is a service: the API names it with
+a contract, the server registers a class under the contract, and the handler
+resolves it.
+
+```ts
+// The API.
+export interface Users {
+  find(id: string): User | undefined;
+}
+export const Users = apiary.contract<Users>("users");
+
+export default apiary
+  .GET("/users/{id}", { path: Id }, User)
+  .handle((ctx, input) => ctx.resolve(Users).find(input.path.id));
+
+// The server.
+const service = makeApiary(bundle).register(Users, MemoryUsers);
+```
+
+`register` rejects a class that does not satisfy the interface of the
+contract, at compile time. `ctx.resolve` throws `UnregisteredServiceError`
+for a contract with no class. The error is not an `ApiaryError`, so it
+reaches the framework, which answers 500.
+
+A class is a singleton unless it has `static readonly scoped = true`. A
+singleton is built at the first resolve and kept until `dispose()`. A scoped
+service is built once for each call that resolves it, takes the context of
+the call in its constructor, and is disposed when the handler ends. A
+service that holds a resource has a `dispose` method. The lifetimes, the
+errors, and the container itself are in
+[`@open-apiary/container`](../container).
+
+`invoke` on one endpoint takes the container as an option:
+`invoke(endpoint, raw, caller, { container })`. Without one, no contract
+resolves.

@@ -165,4 +165,9 @@ describe("inputs", () => {
       "routes/postUsers": join(ROOT, "src/users/create.js"),
     });
   });
+
+  it("adds the contracts file of the kit", () => {
+    const contracts = join(ROOT, "src/contracts.ts");
+    expect(inputs({ ...kit, contracts }).contracts).toBe(contracts);
+  });
 });

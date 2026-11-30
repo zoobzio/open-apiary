@@ -45,6 +45,10 @@ apiary build
   wins. `info` defaults to the name and the version of the `package.json`.
 - `security` names the scheme that scopes bind to. An endpoint with scopes
   requires it. The scheme must be in `openapi.components.securitySchemes`.
+- `contracts` is the file that exports the contracts of the services, such
+  as `./src/contracts.ts`. The build writes it as `contracts.mjs`, so a
+  server imports the contracts from the package and registers a class under
+  each. Without it, the build writes no contracts module.
 
 The build writes:
 
@@ -59,6 +63,8 @@ The build writes:
 - `index.mjs`, the bundle. Its default export is `{ endpoints }`, keyed by
   operation id. Each entry has the data of the manifest and a `load` that
   imports the route module. The bundle itself imports no endpoint.
+- `contracts.mjs`, the contracts of the services, when the config names a
+  contracts file. The routes import the same module.
 - `openapi.json`, the document.
 
 Each module has a declaration beside it. The dependencies of the package
@@ -73,6 +79,10 @@ The package exports what the build wrote:
     "./routes/*": {
       "types": "./.dist/routes/*.d.mts",
       "import": "./.dist/routes/*.mjs"
+    },
+    "./contracts": {
+      "types": "./.dist/contracts.d.mts",
+      "import": "./.dist/contracts.mjs"
     },
     "./manifest.json": "./.dist/manifest.json",
     "./openapi.json": "./.dist/openapi.json"
