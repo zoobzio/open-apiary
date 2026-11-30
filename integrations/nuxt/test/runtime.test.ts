@@ -1,5 +1,6 @@
 import { page } from "@open-apiary/h3";
-import { apiary } from "open-apiary";
+import { mockApiary } from "@open-apiary/testing";
+import { apiary, makeApiary as coreMakeApiary } from "open-apiary";
 import { createApp, createRouter, defineEventHandler, toWebHandler } from "h3";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -7,6 +8,7 @@ import { z } from "zod";
 import document from "./fixtures/openapi";
 
 import docs from "../src/runtime/docs";
+import { makeApiary } from "../src/runtime/engine";
 import missing from "../src/runtime/missing";
 import openapi from "../src/runtime/openapi";
 import { defineApiaryRoute } from "../src/runtime/route";
@@ -45,7 +47,10 @@ app.use(
   createRouter()
     .get("/api/openapi.json", openapi)
     .get("/api/docs", docs)
-    .get("/api/users/:id", defineApiaryRoute(getUser))
+    .get(
+      "/api/users/:id",
+      defineApiaryRoute(mockApiary({ getUsersById: getUser }), "getUsersById"),
+    )
     .use("/api/**", missing),
 );
 
@@ -72,6 +77,12 @@ describe("the docs handler", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await res.text()).toBe(page("/api/openapi.json"));
+  });
+});
+
+describe("the service", () => {
+  it("is made by the factory of the core", () => {
+    expect(makeApiary).toBe(coreMakeApiary);
   });
 });
 

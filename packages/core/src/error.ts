@@ -76,3 +76,32 @@ const describe = (issues: readonly Issue[]): string => {
     )
     .join("\n");
 };
+
+/**
+ * Thrown by an {@link Apiary} service for an id that names no endpoint of
+ * its bundle. `id` holds the operation id.
+ */
+export class UnknownEndpointError extends Error {
+  readonly id: string;
+
+  constructor(id: string) {
+    super(`the bundle has no endpoint "${id}"`);
+    this.name = "UnknownEndpointError";
+    this.id = id;
+  }
+}
+
+/**
+ * Thrown by an {@link Apiary} service when the route module of an endpoint
+ * loads and its default export is not an endpoint. `id` holds the operation
+ * id.
+ */
+export class InvalidRouteModuleError extends Error {
+  readonly id: string;
+
+  constructor(id: string) {
+    super(`the route module of "${id}" has no endpoint as its default export`);
+    this.name = "InvalidRouteModuleError";
+    this.id = id;
+  }
+}

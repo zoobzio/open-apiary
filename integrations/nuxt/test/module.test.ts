@@ -17,7 +17,12 @@ vi.mock("@nuxt/kit", () => ({
   ...kit,
 }));
 
-import module, { normalizeBase, routeSource, routesOf } from "../src/module";
+import module, {
+  engineSource,
+  normalizeBase,
+  routeSource,
+  routesOf,
+} from "../src/module";
 
 /** The definition that the mocked `defineNuxtModule` hands back. */
 interface ModuleDef {
@@ -184,22 +189,63 @@ describe("routesOf", () => {
   });
 });
 
-describe("routeSource", () => {
-  it("imports one route module and wraps its endpoint", () => {
-    expect(routeSource("@acme/api/routes/getHealth", "/rt/route")).toBe(
+describe("engineSource", () => {
+  it("makes one service over the data and the route module of each endpoint", () => {
+    const one: Manifest = { endpoints: [MANIFEST.endpoints[1]!] };
+    expect(engineSource(one, "@acme/api", "/rt/engine")).toBe(
       [
-        'import { defineApiaryRoute } from "/rt/route";',
-        'import endpoint from "@acme/api/routes/getHealth";',
+        'import { makeApiary } from "/rt/engine";',
         "",
-        "export default defineApiaryRoute(endpoint);",
+        "export const apiary = makeApiary({",
+        "  endpoints: {",
+        '    "getUsersById": {',
+        '      id: "getUsersById",',
+        '      method: "GET",',
+        '      route: "/users/{id}",',
+        "      status: 200,",
+        '      scopes: ["users:read"],',
+        '      tags: ["users"],',
+        '      load: () => import("@acme/api/routes/getUsersById"),',
+        "    },",
+        "  },",
+        "});",
         "",
       ].join("\n"),
     );
   });
 
-  it("escapes the specifiers", () => {
-    expect(routeSource('a"b/routes/x', "/rt/route")).toContain(
-      'import endpoint from "a\\"b/routes/x";',
+  it("imports each route module with a dynamic import, and not the entry of the package", () => {
+    const source = engineSource(MANIFEST, "@acme/api", "/rt/engine");
+    expect(source.match(/import\("@acme\/api\/routes\/\w+"\)/g)).toHaveLength(
+      3,
+    );
+    expect(source).not.toContain('"@acme/api"');
+    expect(source).not.toMatch(/^import .* from "@acme/m);
+  });
+
+  it("makes a service with no endpoints for an empty manifest", () => {
+    expect(
+      engineSource({ endpoints: [] }, "@acme/api", "/rt/engine"),
+    ).toContain("makeApiary({\n  endpoints: {\n  },\n});");
+  });
+});
+
+describe("routeSource", () => {
+  it("takes the service and makes the handler of one endpoint", () => {
+    expect(routeSource("getHealth", "/rt/route")).toBe(
+      [
+        'import { defineApiaryRoute } from "/rt/route";',
+        'import { apiary } from "#open-apiary/engine";',
+        "",
+        'export default defineApiaryRoute(apiary, "getHealth");',
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("escapes the id", () => {
+    expect(routeSource('a"b', "/rt/route")).toContain(
+      'defineApiaryRoute(apiary, "a\\"b");',
     );
   });
 });
@@ -264,26 +310,29 @@ describe("the module", () => {
     }
   });
 
-  it("writes one virtual module for each route, over the route module of the package", () => {
+  it("writes one virtual module for each route, over the service", () => {
     mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
     for (const id of ["getHealth", "getUsersById", "postUsers"]) {
       expect(template(`#open-apiary/routes/${id}.mjs`)!.getContents()).toBe(
-        routeSource(`@acme/api/routes/${id}`, "/resolved/./runtime/route"),
+        routeSource(id, "/resolved/./runtime/route"),
       );
     }
   });
 
-  it("imports the package in no other module, so no route holds another", () => {
+  it("writes one virtual module for the service, over the manifest", () => {
+    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
+    expect(template("#open-apiary/engine")!.getContents()).toBe(
+      engineSource(MANIFEST, "@acme/api", "/resolved/./runtime/engine"),
+    );
+  });
+
+  it("imports the package in the module of the service alone", () => {
     mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
     const importing = kit.addServerTemplate.mock.calls
       .map((call): { filename: string; getContents: () => string } => call[0])
       .filter((entry) => entry.getContents().includes('"@acme/api'))
       .map((entry) => entry.filename);
-    expect(importing).toEqual([
-      "#open-apiary/routes/getHealth.mjs",
-      "#open-apiary/routes/getUsersById.mjs",
-      "#open-apiary/routes/postUsers.mjs",
-    ]);
+    expect(importing).toEqual(["#open-apiary/engine"]);
   });
 
   it("writes an options template that holds the base", () => {

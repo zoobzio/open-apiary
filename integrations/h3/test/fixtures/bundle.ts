@@ -1,4 +1,4 @@
-import { mockBundle } from "@open-apiary/testing";
+import { mockApiary, mockBundle } from "@open-apiary/testing";
 import { apiary, ApiaryError } from "open-apiary";
 import { z } from "zod";
 
@@ -69,4 +69,7 @@ export const endpoints = {
 };
 
 /** The bundle of the tests, in the shape that `apiary build` writes. */
-export default mockBundle(endpoints);
+export const bundle = mockBundle(endpoints);
+
+/** The service of the tests, with the document. */
+export default mockApiary(endpoints, { document: DOCUMENT });

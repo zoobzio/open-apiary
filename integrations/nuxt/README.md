@@ -23,14 +23,18 @@ export default defineNuxtConfig({
   `./manifest.json`, `./openapi.json`, and `./routes/*`.
 - `base` is the path the API mounts at. The default is `/api`.
 
-The module reads the manifest of the package at build time and registers:
+The module reads the manifest of the package at build time. It makes one
+`Apiary` service for the server, in a virtual module, over the data of the
+manifest and one dynamic import for each route module of the package. Then
+it registers:
 
 - One lazy server handler for each endpoint, under its method and its
-  route: `GET /users/{id}` is `GET <base>/users/:id`. The handler imports
-  the route module of that endpoint and no other, so Nitro writes one chunk
-  for each route and loads it at the first request. The handler reads the
-  path parameters, the query, the headers, and the body, and invokes the
-  endpoint. An `ApiaryError` becomes a response with its status and body.
+  route: `GET /users/{id}` is `GET <base>/users/:id`. The handler is the
+  `defineApiaryRoute` of `@open-apiary/h3` over the service. Nitro writes
+  one chunk for each endpoint, and the service loads it at the first
+  request to its route. The handler reads the path parameters, the query,
+  the headers, and the body, and the service runs the call. An
+  `ApiaryError` becomes a response with its status and body.
 - `GET <base>/openapi.json`, the document of the package.
 - `GET <base>/docs`, a Scalar page over it.
 - `<base>/**`, which answers 404 for a request that no endpoint takes. The

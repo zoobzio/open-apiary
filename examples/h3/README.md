@@ -2,12 +2,13 @@
 
 A runnable h3 server that hosts [`@open-apiary/example-api`](../api). The
 API package is the whole of the API. This package only hosts it: it makes a
-router from the bundle and says who the caller of a request is.
+service over the bundle, a router over the service, and says who the caller
+of a request is.
 
 ## Layout
 
 ```
-src/app.ts      the h3 app: the router of the bundle, and a 404 for the rest
+src/app.ts      the service, the h3 app with its router, and a 404 for the rest
 src/auth.ts     the caller of a request, from its bearer token
 src/server.ts   the Node server over the app
 ```
@@ -50,13 +51,15 @@ curl localhost:3000/api/users \
 import bundle from "@open-apiary/example-api";
 import document from "@open-apiary/example-api/openapi.json" with { type: "json" };
 import { createApiaryRouter } from "@open-apiary/h3";
+import { makeApiary } from "open-apiary";
 
-app.use(
-  createApiaryRouter(bundle, { base: "/api", document, caller: callerOf }),
-);
+const apiary = makeApiary(bundle, { document });
+
+app.use(createApiaryRouter(apiary, { base: "/api", caller: callerOf }));
 ```
 
 The bundle has the data of each endpoint and a function that imports its
-route module. The router registers one route for each, and a route imports
-its module at its first request. The users are in memory, in a module that
+route module. The service holds them. The router registers one route for
+each endpoint, and the service imports a module at the first request to its
+route. The users are in memory, in a module that
 the user routes share, so a user that one route makes, another route finds.

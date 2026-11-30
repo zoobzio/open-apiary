@@ -13,14 +13,14 @@ import {
 } from "@nuxt/kit";
 import { normalize, toH3Route } from "@open-apiary/h3";
 
-import { OPENAPI, OPTIONS, ROUTES } from "./constant";
+import { ENGINE, OPENAPI, OPTIONS, ROUTES } from "./constant";
 
 /**
  * The options of the Nuxt module.
  *
  * - `package` names the package that `apiary build` produced. The module
- *   reads its `manifest.json` at build time and imports one of its route
- *   modules in each server handler.
+ *   reads its `manifest.json` at build time and makes one service over its
+ *   route modules.
  * - `base` is the path that the API mounts at. Defaults to `/api`.
  *
  * ```ts
@@ -80,20 +80,58 @@ export const routesOf = (
   }));
 
 /**
- * Makes the source of the virtual module of one route. The module imports
- * one route module of the package and wraps its endpoint, so the chunk that
- * Nitro makes for the handler holds that endpoint and what it imports, and
- * nothing of the other endpoints.
+ * Makes the source of the virtual module of the service. The module makes
+ * one `Apiary` service over a bundle that it writes from the manifest: the
+ * data of each endpoint, and a `load` that imports the route module of the
+ * package. Each import is dynamic and names one route module, so Nitro
+ * makes a chunk for each endpoint, and the service loads a chunk at the
+ * first request to its route. The module does not import the entry of the
+ * package.
  *
- * @param module - The import specifier of the route module.
+ * @param manifest - The manifest of the package.
+ * @param pkg - The name of the package.
+ * @param runtime - The path of the runtime module that makes the service.
+ */
+export const engineSource = (
+  manifest: Manifest,
+  pkg: string,
+  runtime: string,
+): string => {
+  const lines = [
+    `import { makeApiary } from ${JSON.stringify(runtime)};`,
+    "",
+    "export const apiary = makeApiary({",
+    "  endpoints: {",
+  ];
+  for (const entry of manifest.endpoints) {
+    const { id, method, route, status, scopes, tags } = entry;
+    const data = { id, method, route, status, scopes, tags };
+    lines.push(`    ${JSON.stringify(id)}: {`);
+    for (const [key, value] of Object.entries(data)) {
+      lines.push(`      ${key}: ${JSON.stringify(value)},`);
+    }
+    lines.push(
+      `      load: () => import(${JSON.stringify(`${pkg}/routes/${id}`)}),`,
+    );
+    lines.push("    },");
+  }
+  lines.push("  },", "});", "");
+  return lines.join("\n");
+};
+
+/**
+ * Makes the source of the virtual module of one route. The module takes the
+ * service and makes the handler of one endpoint of it.
+ *
+ * @param id - The operation id of the endpoint.
  * @param runtime - The path of the runtime module that makes the handler.
  */
-export const routeSource = (module: string, runtime: string): string =>
+export const routeSource = (id: string, runtime: string): string =>
   [
     `import { defineApiaryRoute } from ${JSON.stringify(runtime)};`,
-    `import endpoint from ${JSON.stringify(module)};`,
+    `import { apiary } from ${JSON.stringify(ENGINE)};`,
     "",
-    "export default defineApiaryRoute(endpoint);",
+    `export default defineApiaryRoute(apiary, ${JSON.stringify(id)});`,
     "",
   ].join("\n");
 
@@ -131,10 +169,11 @@ const readManifest = (path: string): Manifest => {
 /**
  * The Nuxt module for open-apiary. The module mounts a package that
  * `apiary build` produced under `base`. It reads the manifest of the package
- * at build time and registers one lazy server handler for each endpoint,
- * under its method and its route. Nitro routes a request to the handler and
- * loads the chunk of the handler at the first request, so each route holds
- * its own endpoint and no other. Three more handlers complete the API:
+ * at build time, makes one `Apiary` service over its route modules, and
+ * registers one lazy server handler for each endpoint, under its method and
+ * its route. Nitro routes a request to the handler, and the service loads
+ * the chunk of the endpoint at the first request, so a route loads its own
+ * endpoint and no other. Three more handlers complete the API:
  *
  * - `GET <base>/openapi.json` is the OpenAPI document of the package.
  * - `GET <base>/docs` is a Scalar page over the document.
@@ -185,11 +224,17 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       handler: resolver.resolve("./runtime/docs"),
     });
 
+    const engine = resolver.resolve("./runtime/engine");
+    addServerTemplate({
+      filename: ENGINE,
+      getContents: () => engineSource(manifest, pkg, engine),
+    });
+
     const runtime = resolver.resolve("./runtime/route");
     for (const route of routesOf(manifest, pkg, base)) {
       addServerTemplate({
         filename: route.handler,
-        getContents: () => routeSource(route.module, runtime),
+        getContents: () => routeSource(route.id, runtime),
       });
       addServerHandler({
         route: route.route,

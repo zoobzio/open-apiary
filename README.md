@@ -85,9 +85,29 @@ Each module has a declaration beside it. The package exports them:
 }
 ```
 
-A framework with a build step reads the manifest. The Nuxt module registers
-one lazy server handler for each entry, and Nitro splits the server by
-route:
+The runtime is one service. `makeApiary` makes it over the bundle. It lists
+the endpoints, loads the module of each at its first call, and runs the
+calls. It does no HTTP. A framework integration is a wrapper around it: the
+integration turns a request into an input and a caller, and sends what the
+service answers:
+
+```ts
+import bundle from "@acme/api";
+import document from "@acme/api/openapi.json" with { type: "json" };
+import { makeApiary } from "open-apiary";
+
+const apiary = makeApiary(bundle, { document });
+
+const { status, body } = await apiary.respond(
+  "getUsersById",
+  { path: { id } },
+  { scopes: ["users:read"] },
+);
+```
+
+A framework with a build step reads the manifest. The Nuxt module makes the
+service, registers one lazy server handler for each entry, and Nitro splits
+the server by endpoint:
 
 ```ts
 export default defineNuxtConfig({
@@ -99,18 +119,17 @@ export default defineNuxtConfig({
 It serves each endpoint under `/api`, `/api/openapi.json`, and `/api/docs`
 with Scalar.
 
-A server with no build step takes the bundle. Each route loads its module
-at its first request:
+A server with no build step makes the service itself and hands it to the
+h3 router. Each route loads its module at its first request:
 
 ```ts
-import bundle from "@acme/api";
-import document from "@acme/api/openapi.json" with { type: "json" };
 import { createApiaryRouter } from "@open-apiary/h3";
 
-app.use(createApiaryRouter(bundle, { base: "/api", document }));
+app.use(createApiaryRouter(apiary, { base: "/api" }));
 ```
 
-Under both is `invoke`. It takes one endpoint and holds no state. It checks
+Under the service is `invoke`. It takes one endpoint and holds no state. It
+checks
 the scopes of the caller, parses each part of the input, runs the handler,
 and parses the output. Each failure is an `ApiaryError` with a status. The
 body is typed from the output validator:

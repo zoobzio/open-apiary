@@ -14,7 +14,7 @@ pnpm add open-apiary zod
 ## Usage
 
 ```ts
-import { apiary, ApiaryError, invoke } from "open-apiary";
+import { apiary, ApiaryError, invoke, makeApiary } from "open-apiary";
 ```
 
 See the [root README](../../README.md) for the whole flow.

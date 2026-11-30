@@ -5,7 +5,7 @@ import type { BundleEntry } from "open-apiary";
 
 import { apiary, invoke } from "open-apiary";
 
-import { mockBundle, mockCaller } from "../src";
+import { mockApiary, mockBundle, mockCaller } from "../src";
 
 const health = apiary
   .GET("/health", {}, z.object({ ok: z.literal(true) }))
@@ -64,6 +64,37 @@ describe("mockBundle", () => {
 
   it("makes a bundle with no endpoints", () => {
     expect(mockBundle({})).toEqual({ endpoints: {} });
+  });
+});
+
+describe("mockApiary", () => {
+  it("makes a service over the endpoints, typed by them", async () => {
+    const service = mockApiary({ getHealth: health, getUsersById: getUser });
+    expect(service.endpoints.map((entry) => entry.id)).toEqual([
+      "getHealth",
+      "getUsersById",
+    ]);
+    const { status, body } = await service.invoke(
+      "getUsersById",
+      { path: { id: "7" } },
+      mockCaller(["users:read"]),
+    );
+    expectTypeOf(body).toEqualTypeOf<string>();
+    expect({ status, body }).toEqual({ status: 203, body: "7" });
+  });
+
+  it("passes the options on", async () => {
+    const service = mockApiary(
+      { getUsersById: getUser },
+      { authorize: () => true, document: { openapi: "3.1.0" } },
+    );
+    expect(service.document).toEqual({ openapi: "3.1.0" });
+    const answer = await service.respond(
+      "getUsersById",
+      { path: { id: "7" } },
+      mockCaller(),
+    );
+    expect(answer.status).toBe(203);
   });
 });
 

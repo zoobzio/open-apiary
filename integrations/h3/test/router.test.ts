@@ -1,11 +1,19 @@
 import type { App, H3Event } from "h3";
-import type { Bundle } from "open-apiary";
+import type { Apiary, ApiaryOptions } from "open-apiary";
 import type { RouterOptions } from "../src/types";
 
 import { createApp, createRouter, defineEventHandler, toWebHandler } from "h3";
+import { mockApiary } from "@open-apiary/testing";
+import { UnknownEndpointError, makeApiary } from "open-apiary";
 import { describe, expect, it, vi } from "vitest";
 
-import bundle, { DOCUMENT, FOUND, MISSING, endpoints } from "./fixtures/bundle";
+import apiary, {
+  DOCUMENT,
+  FOUND,
+  MISSING,
+  bundle,
+  endpoints,
+} from "./fixtures/bundle";
 
 import { page } from "../src/docs";
 import {
@@ -25,12 +33,16 @@ const sender = (target: App) => {
   ): Promise<Response> => handle(new Request(`http://localhost${path}`, init));
 };
 
-/** Mounts a router over the bundle alone and returns a sender. */
-const mount = (options: RouterOptions = {}, source: Bundle = bundle) => {
+/** Mounts a router over a service alone and returns a sender. */
+const mount = (options: RouterOptions = {}, service: Apiary = apiary) => {
   const target = createApp();
-  target.use(createApiaryRouter(source, options));
+  target.use(createApiaryRouter(service, options));
   return sender(target);
 };
+
+/** Makes a service over the endpoints of the tests, with no document. */
+const bare = (options: ApiaryOptions = {}): Apiary =>
+  mockApiary(endpoints, options);
 
 /**
  * The server: a middleware that reads the caller from the request, and the
@@ -51,7 +63,7 @@ app.use(
     }
   }),
 );
-app.use(createApiaryRouter(bundle, { base: "/api", document: DOCUMENT }));
+app.use(createApiaryRouter(apiary, { base: "/api" }));
 
 const send = sender(app);
 
@@ -115,12 +127,15 @@ describe("the docs page", () => {
 });
 
 describe("a route", () => {
-  it("serves an endpoint on a router, with no bundle", async () => {
+  it("serves an endpoint on a router, under a route of its own", async () => {
     const target = createApp();
     target.use(
       createRouter().get(
         "/people/:id",
-        defineApiaryRoute(endpoints.getUsersById, { authorize: () => true }),
+        defineApiaryRoute(
+          mockApiary(endpoints, { authorize: () => true }),
+          "getUsersById",
+        ),
       ),
     );
     const res = await sender(target)(`/people/${FOUND}`);
@@ -128,10 +143,21 @@ describe("a route", () => {
     expect(await res.json()).toEqual({ id: FOUND, name: "Ada" });
   });
 
+  it("throws for an id that the service lacks", () => {
+    expect(() => defineApiaryRoute(bare(), "nope")).toThrow(
+      UnknownEndpointError,
+    );
+  });
+
   it("does not load its endpoint before the first request, and loads it once", async () => {
     const load = vi.fn(() => Promise.resolve({ default: endpoints.getHealth }));
+    const service = makeApiary({
+      endpoints: { getHealth: { ...bundle.endpoints.getHealth, load } },
+    });
     const target = createApp();
-    target.use(createRouter().get("/health", defineApiaryRoute(load)));
+    target.use(
+      createRouter().get("/health", defineApiaryRoute(service, "getHealth")),
+    );
     const hit = sender(target);
     expect(load).not.toHaveBeenCalled();
 
@@ -145,8 +171,13 @@ describe("a route", () => {
     const load = vi
       .fn(() => Promise.resolve({ default: endpoints.getHealth }))
       .mockRejectedValueOnce(new Error("no module"));
+    const service = makeApiary({
+      endpoints: { getHealth: { ...bundle.endpoints.getHealth, load } },
+    });
     const target = createApp();
-    target.use(createRouter().get("/health", defineApiaryRoute(load)));
+    target.use(
+      createRouter().get("/health", defineApiaryRoute(service, "getHealth")),
+    );
     const hit = sender(target);
 
     // h3 logs an error that is not an H3Error as unhandled.
@@ -161,7 +192,7 @@ describe("a route", () => {
   });
 });
 
-describe("the router of a bundle", () => {
+describe("the router of a service", () => {
   it("loads only the endpoint of the route that a request hits", async () => {
     const loads: string[] = [];
     const spied = {
@@ -178,7 +209,7 @@ describe("the router of a bundle", () => {
         ]),
       ),
     };
-    const hit = mount({ document: DOCUMENT }, spied);
+    const hit = mount({}, makeApiary(spied, { document: DOCUMENT }));
     expect(loads).toEqual([]);
 
     await hit("/openapi.json");
@@ -318,7 +349,7 @@ describe("a call", () => {
 
   it("lets a later handler of the app take what no route takes", async () => {
     const target = createApp();
-    target.use(createApiaryRouter(bundle));
+    target.use(createApiaryRouter(apiary));
     target.use(defineEventHandler(() => "fallback"));
     expect(await (await sender(target)("/nope")).text()).toBe("fallback");
   });
@@ -336,7 +367,7 @@ describe("a call", () => {
 
 describe("the options", () => {
   it("mount at the root with no base", async () => {
-    const hit = mount({ document: DOCUMENT });
+    const hit = mount();
     expect((await hit("/health")).status).toBe(200);
     expect((await hit("/openapi.json")).status).toBe(200);
     expect(await (await hit("/docs")).text()).toBe(page("/openapi.json"));
@@ -360,13 +391,13 @@ describe("the options", () => {
     expect(await me.json()).toEqual({ id: "me", name: "ada" });
   });
 
-  it("decide the scopes with `authorize`", async () => {
-    const hit = mount({ authorize: () => true });
+  it("leave the scopes to the `authorize` of the service", async () => {
+    const hit = mount({}, bare({ authorize: () => true }));
     expect((await hit(`/users/${FOUND}`)).status).toBe(200);
   });
 
-  it("serve no document and no page without a `document`", async () => {
-    const hit = mount({});
+  it("serve no document and no page for a service without one", async () => {
+    const hit = mount({}, bare());
     expect((await hit("/openapi.json")).status).toBe(404);
     expect((await hit("/docs")).status).toBe(404);
   });
@@ -374,7 +405,6 @@ describe("the options", () => {
   it("move the document and the page", async () => {
     const hit = mount({
       base: "/api",
-      document: DOCUMENT,
       openapi: "spec.json",
       docs: "/reference/",
     });
@@ -387,11 +417,11 @@ describe("the options", () => {
   });
 
   it("serve no page with `docs: false`, and neither with `openapi: false`", async () => {
-    const noPage = mount({ document: DOCUMENT, docs: false });
+    const noPage = mount({ docs: false });
     expect((await noPage("/docs")).status).toBe(404);
     expect((await noPage("/openapi.json")).status).toBe(200);
 
-    const none = mount({ document: DOCUMENT, openapi: false });
+    const none = mount({ openapi: false });
     expect((await none("/docs")).status).toBe(404);
     expect((await none("/openapi.json")).status).toBe(404);
   });

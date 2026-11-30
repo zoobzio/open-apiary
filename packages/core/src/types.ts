@@ -1,4 +1,10 @@
-import type { Caller } from "@open-apiary/schema";
+import type {
+  AnyEndpoint,
+  Bundle,
+  Caller,
+  ManifestEntry,
+  OutputOfEndpoint,
+} from "@open-apiary/schema";
 
 /**
  * The input of a call, as the framework hands it over. Each part is what the
@@ -39,4 +45,92 @@ export interface Options {
    * caller. The core does not call it for an endpoint with no scopes.
    */
   authorize?: (caller: Caller, scopes: readonly string[]) => boolean;
+}
+
+/**
+ * The options of {@link makeApiary}. `authorize` is the authorization
+ * function of every call of the service.
+ */
+export interface ApiaryOptions extends Options {
+  /**
+   * The OpenAPI document of the bundle: the `openapi.json` that
+   * `apiary build` wrote. The service holds it for the integration, which
+   * serves it.
+   */
+  document?: Record<string, unknown>;
+}
+
+/** The operation ids of a bundle, as a union. */
+export type IdOf<B extends Bundle> = keyof B["endpoints"] & string;
+
+/**
+ * The endpoint of one entry of a bundle. The type comes from the `load` of
+ * the entry, so a bundle that `apiary build` wrote types each call.
+ */
+export type EndpointOf<
+  B extends Bundle,
+  K extends IdOf<B>,
+> = B["endpoints"][K] extends {
+  load(): Promise<{ readonly default: infer E extends AnyEndpoint }>;
+}
+  ? E
+  : AnyEndpoint;
+
+/**
+ * The runtime service of an API. {@link makeApiary} makes it over the bundle
+ * that `apiary build` wrote. The service lists the endpoints, loads each one
+ * at its first use, and runs the calls. It does no HTTP. A framework
+ * integration turns a request into a raw input and a caller, and sends what
+ * the service answers.
+ */
+export interface Apiary<B extends Bundle = Bundle> {
+  /**
+   * The data of each endpoint, in the order of the bundle. An integration
+   * registers one route for each entry. A read loads no endpoint.
+   */
+  readonly endpoints: readonly ManifestEntry[];
+
+  /** The OpenAPI document, when the options gave one. */
+  readonly document: Record<string, unknown> | undefined;
+
+  /**
+   * Returns the data of one endpoint.
+   *
+   * @throws UnknownEndpointError when the bundle has no endpoint with the id.
+   */
+  endpoint: (id: IdOf<B>) => ManifestEntry;
+
+  /**
+   * Loads one endpoint. The first call imports the route module, and every
+   * later call gets the same endpoint. A load that fails runs again at the
+   * next call.
+   *
+   * @throws UnknownEndpointError when the bundle has no endpoint with the id.
+   * @throws InvalidRouteModuleError when the default export of the route
+   * module is not an endpoint.
+   */
+  load: <K extends IdOf<B>>(id: K) => Promise<EndpointOf<B, K>>;
+
+  /**
+   * Calls one endpoint: loads it and runs {@link invoke} on it with the
+   * options of the service. Every error of `load` and of `invoke` reaches
+   * the caller.
+   */
+  invoke: <K extends IdOf<B>>(
+    id: K,
+    raw: RawInput,
+    caller: Caller,
+  ) => Promise<Result<OutputOfEndpoint<EndpointOf<B, K>>>>;
+
+  /**
+   * Calls one endpoint and answers as HTTP does. A success is the status and
+   * the body of the endpoint. An `ApiaryError` is its status and its body,
+   * or `{ error: message }` when it has no body. Any other error reaches the
+   * caller.
+   */
+  respond: (
+    id: IdOf<B>,
+    raw: RawInput,
+    caller: Caller,
+  ) => Promise<Result<unknown>>;
 }

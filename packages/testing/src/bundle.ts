@@ -1,6 +1,12 @@
-import type { AnyEndpoint, BundleEntry, Caller } from "open-apiary";
+import type {
+  AnyEndpoint,
+  Apiary,
+  ApiaryOptions,
+  BundleEntry,
+  Caller,
+} from "open-apiary";
 
-import { DEFINITION } from "open-apiary";
+import { DEFINITION, makeApiary } from "open-apiary";
 
 /** The bundle that {@link mockBundle} makes: one entry for each endpoint, typed by it. */
 export interface MockBundle<E extends { readonly [id: string]: AnyEndpoint }> {
@@ -40,11 +46,28 @@ export const mockBundle = <E extends { readonly [id: string]: AnyEndpoint }>(
 };
 
 /**
+ * Makes an `Apiary` service over endpoints, with no build: `makeApiary` over
+ * the bundle that {@link mockBundle} makes. Each key is the operation id.
+ *
+ * ```ts
+ * const apiary = mockApiary({ getHealth: health });
+ * const { status, body } = await apiary.respond("getHealth", {}, mockCaller());
+ * ```
+ *
+ * @param endpoints - The endpoints, by operation id.
+ * @param options - The options of `makeApiary`.
+ */
+export const mockApiary = <E extends { readonly [id: string]: AnyEndpoint }>(
+  endpoints: E,
+  options: ApiaryOptions = {},
+): Apiary<MockBundle<E>> => makeApiary(mockBundle(endpoints), options);
+
+/**
  * Makes a caller with the given scopes. `rest` adds any other member, such as
  * the subject of a token.
  *
  * ```ts
- * await invoke(getUser, { path: { id } }, mockCaller(["users:read"]));
+ * await apiary.invoke("getUsersById", { path: { id } }, mockCaller(["users:read"]));
  * ```
  */
 export const mockCaller = (

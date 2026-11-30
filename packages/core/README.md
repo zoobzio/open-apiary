@@ -1,8 +1,9 @@
 # @open-apiary/core
 
-The runtime. `invoke` calls one endpoint. It does no HTTP and holds no
-state, so a route that imports one endpoint loads nothing of the others. The
-public [`open-apiary`](../open-apiary) package re-exports it.
+The runtime. `makeApiary` makes the service of an API over the bundle that
+`apiary build` wrote. `invoke` calls one endpoint, and the service runs it
+for each call. Neither does HTTP. The public [`open-apiary`](../open-apiary)
+package re-exports both.
 
 ## Install
 
@@ -10,7 +11,35 @@ public [`open-apiary`](../open-apiary) package re-exports it.
 pnpm add open-apiary zod
 ```
 
-## Usage
+## The service
+
+```ts
+import bundle from "@acme/api";
+import document from "@acme/api/openapi.json" with { type: "json" };
+import { makeApiary } from "open-apiary";
+
+const apiary = makeApiary(bundle, { document });
+```
+
+| Member                     | Description                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| `endpoints`                | The data of each endpoint: id, method, route, status, scopes, tags. A read loads no endpoint. |
+| `endpoint(id)`             | The data of one endpoint.                                                                     |
+| `load(id)`                 | Loads one endpoint. The first call imports its route module. A failed load runs again.        |
+| `invoke(id, raw, caller)`  | Loads the endpoint and runs `invoke` on it. The body is typed from the bundle.                |
+| `respond(id, raw, caller)` | As `invoke`, but an `ApiaryError` becomes `{ status, body }` instead of a throw.              |
+| `document`                 | The OpenAPI document of the options, for the integration to serve.                            |
+
+The options are `authorize`, the authorization function of every call, and
+`document`. An id that the bundle lacks is an `UnknownEndpointError`. A
+route module whose default export is not an endpoint is an
+`InvalidRouteModuleError`.
+
+A framework integration is a wrapper around the service. It registers one
+route for each entry of `endpoints`, turns a request into a raw input and a
+caller, calls `respond`, and sends the status and the body.
+
+## One endpoint
 
 ```ts
 import getUser from "@acme/api/routes/getUsersById";
