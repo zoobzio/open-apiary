@@ -1,5 +1,14 @@
 # @open-apiary/kit
 
+## 0.0.2
+
+### Patch Changes
+
+- [`6edc65f`](https://github.com/zoobzio/open-apiary/commit/6edc65f1112f3f3172ce11957ccf7e3d1d8fd9dc) Thanks [@zoobzio](https://github.com/zoobzio)! - A preset can be a sub-path of a package, as `@acme/apis/auth`, so one package ships several APIs.
+
+- Updated dependencies []:
+  - @open-apiary/schema@0.0.2
+
 ## 0.0.1
 
 ### Patch Changes

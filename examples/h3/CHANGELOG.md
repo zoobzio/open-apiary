@@ -1,5 +1,14 @@
 # @open-apiary/example-h3
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @open-apiary/example-api@0.1.2
+  - open-apiary@0.0.2
+  - @open-apiary/h3@0.0.2
+
 ## 0.1.1
 
 ### Patch Changes

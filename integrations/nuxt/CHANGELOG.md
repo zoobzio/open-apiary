@@ -1,5 +1,13 @@
 # @open-apiary/nuxt
 
+## 0.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - open-apiary@0.0.2
+  - @open-apiary/h3@0.0.2
+
 ## 0.0.1
 
 ### Patch Changes
