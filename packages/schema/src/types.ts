@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Contract, Resolver, ServiceClass } from "@open-apiary/container";
 import type { DEFINITION, METHODS } from "./constant";
-import type { ApiaryError } from "./error";
+import type { ApiaryException } from "./exception";
 
 /** An HTTP method that `apiary` defines. */
 export type Method = (typeof METHODS)[number];
@@ -88,6 +88,33 @@ export interface Caller {
   readonly [key: string]: unknown;
 }
 
+/**
+ * The vocabulary of an API: the names that its endpoints may ask for. It is
+ * empty, and an API declares its members once. `scope` is the union of the
+ * scopes of the API, and `withScopes` then takes no other:
+ *
+ * ```ts
+ * declare module "open-apiary" {
+ *   interface Vocabulary {
+ *     scope: "users:read" | "users:write";
+ *   }
+ * }
+ * ```
+ *
+ * The declaration checks the source of the API. The `scopes` of the config
+ * checks the endpoints of its presets too, at the build.
+ */
+// oxlint-disable-next-line typescript/no-empty-object-type -- an API fills it by declaration merging
+export interface Vocabulary {}
+
+/**
+ * A scope that an endpoint may ask for: the `scope` of {@link Vocabulary}
+ * when the API declares one, else any string.
+ */
+export type Scope = Vocabulary extends { scope: infer S extends string }
+  ? S
+  : string;
+
 /** The endpoint of a call, as the context reports it. */
 export interface Operation {
   readonly id: string;
@@ -99,7 +126,7 @@ export interface Operation {
  * The context of one call of a handler. `caller` is who calls, or
  * `undefined` for a request with no caller. `endpoint` names the endpoint.
  * `resolve` returns the service of a contract, from the classes of the API
- * and its presets, and throws when the contract has none. A scoped service
+ * and its presets, and throws when the contract has none. A per-lifetime service
  * is built once for the call, and takes this context in its constructor.
  *
  * ```ts
@@ -175,36 +202,36 @@ export type Handler<I, O extends z.ZodType, A extends boolean = false> = (
 export type AnyHandler = (ctx: any, input: any) => unknown;
 
 /**
- * What the class of an error says of it. {@link ErrorClass} holds each
- * member as a static, so the kit documents an error and the core matches
+ * What the class of an exception says of it. {@link ExceptionClass} holds each
+ * member as a static, so the kit documents an exception and the core matches
  * one with no instance of it.
  */
-export interface ErrorSpec {
-  /** The name of the error, unique in an API. */
+export interface ExceptionSpec {
+  /** The name of the exception, unique in an API. */
   readonly code: string;
 
   /** The HTTP status of the response. */
   readonly status: number;
 
-  /** The summary of the error. The default is the reason phrase of the status. */
+  /** The summary of the exception. The default is the reason phrase of the status. */
   readonly title: string;
 
   /** The URI reference of the problem type. The default is `about:blank`. */
   readonly type: string;
 
-  /** The validator of the members that the error adds to the problem. */
+  /** The validator of the members that the exception adds to the problem. */
   readonly extensions: z.ZodObject | undefined;
 
-  /** The validator of the headers that the error adds to the response. */
+  /** The validator of the headers that the exception adds to the response. */
   readonly headers?: z.ZodObject | undefined;
 }
 
-/** The options of `defineError`. */
-export interface ErrorOptions<
+/** The options of `defineException`. */
+export interface ExceptionOptions<
   X extends z.ZodObject | undefined = undefined,
   H extends z.ZodObject | undefined = undefined,
 > {
-  /** The summary of the error. The default is the reason phrase of the status. */
+  /** The summary of the exception. The default is the reason phrase of the status. */
   title?: string;
 
   /**
@@ -214,13 +241,13 @@ export interface ErrorOptions<
   type?: string;
 
   /**
-   * The validator of the members that the error adds to the problem. A
+   * The validator of the members that the exception adds to the problem. A
    * member cannot have the name of one that RFC 9457 defines, or `code`.
    */
   extensions?: X;
 
   /**
-   * The validator of the headers that the error adds to the response, each
+   * The validator of the headers that the exception adds to the response, each
    * by its name in lower case: the `allow` of a 405, the `retry-after` of
    * a 429. The OpenAPI document lists each one under the response, and a
    * throw gives each one that the validator requires.
@@ -233,12 +260,12 @@ type Loose<V extends z.ZodObject> =
   Record<never, never> extends z.input<V> ? true : false;
 
 /**
- * The arguments of the constructor of an error: the extensions, when the
+ * The arguments of the constructor of an exception: the extensions, when the
  * class has them, then the headers, when it has them, then the detail.
  * The extensions and the headers are optional when every member of them
  * is, and no required argument follows.
  */
-export type ErrorArgs<
+export type ExceptionArgs<
   X extends z.ZodObject | undefined,
   H extends z.ZodObject | undefined = undefined,
 > = X extends z.ZodObject
@@ -257,20 +284,20 @@ export type ErrorArgs<
       : [headers: z.input<H>, detail?: string]
     : [detail?: string];
 
-/** The class of an error: what `defineError` returns. */
-export type ErrorClass<
+/** The class of an exception: what `defineException` returns. */
+export type ExceptionClass<
   C extends string = string,
   X extends z.ZodObject | undefined = z.ZodObject | undefined,
   H extends z.ZodObject | undefined = z.ZodObject | undefined,
-> = ErrorSpec & {
+> = ExceptionSpec & {
   readonly code: C;
   readonly extensions: X;
   readonly headers: H;
-  new (...args: ErrorArgs<X, H>): ApiaryError;
+  new (...args: ExceptionArgs<X, H>): ApiaryException;
 };
 
 /**
- * A problem details object, as RFC 9457 defines it: the body of an error
+ * A problem details object, as RFC 9457 defines it: the body of an exception
  * response. `code` and every other member are extensions.
  */
 export interface Problem {
@@ -314,7 +341,7 @@ export interface Definition<
   readonly input: I;
   readonly output: O;
   readonly status: number;
-  readonly errors: readonly ErrorSpec[];
+  readonly exceptions: readonly ExceptionSpec[];
   readonly auth: boolean;
   readonly scopes: readonly string[];
   readonly tags: readonly string[];
@@ -354,9 +381,10 @@ export interface Endpoint<
   /**
    * Sets the scopes that a caller needs, and so requires a caller. The core
    * answers with a 401 for a request with none, and with a 403 for a caller
-   * without the scopes. The kit lists them under `security`.
+   * without the scopes. The kit lists them under `security`. A scope is a
+   * member of the {@link Vocabulary} of the API, when the API declares one.
    */
-  withScopes(...scopes: string[]): Endpoint<M, R, I, O, H, true>;
+  withScopes(...scopes: Scope[]): Endpoint<M, R, I, O, H, true>;
 
   /** Sets the OpenAPI tags. */
   withTags(...tags: string[]): Endpoint<M, R, I, O, H, A>;
@@ -365,12 +393,12 @@ export interface Endpoint<
   withStatus(status: number): Endpoint<M, R, I, O, H, A>;
 
   /**
-   * Declares the errors that the endpoint may answer with: the classes that
-   * `apiary.error` makes. The kit lists each one under `responses`. The core
+   * Declares the exceptions that the endpoint may answer with: the classes that
+   * `apiary.exception` makes. The kit lists each one under `responses`. The core
    * answers with a 500 for an error that is not among them. A class takes
    * the place of an earlier one with its code.
    */
-  withErrors(...errors: ErrorSpec[]): Endpoint<M, R, I, O, H, A>;
+  withExceptions(...exceptions: ExceptionSpec[]): Endpoint<M, R, I, O, H, A>;
 
   /** Extends the OpenAPI operation. */
   withSpec(spec: Spec): Endpoint<M, R, I, O, H, A>;
@@ -383,7 +411,7 @@ export interface AnyDefinition {
   readonly input: BodyValidators;
   readonly output: z.ZodType;
   readonly status: number;
-  readonly errors: readonly ErrorSpec[];
+  readonly exceptions: readonly ExceptionSpec[];
   readonly auth: boolean;
   readonly scopes: readonly string[];
   readonly tags: readonly string[];
@@ -399,8 +427,8 @@ export interface AnyEndpoint {
 /**
  * A service of an API: a class that names the contract it fills. A file
  * under `services/` exports one by default, and the build takes it from
- * there. The static `contract` is the contract. The static `scoped` is the
- * switch of its lifetime, as for any class of the container: absent or
+ * there. The static `contract` is the contract. The static `perLifetime` is the
+ * switch of how long it lives, as for any class of the container: absent or
  * `false`, a singleton; `true`, one for each call.
  *
  * ```ts
@@ -421,7 +449,7 @@ export type ContractedService<T = unknown> = ServiceClass<T, Context> & {
 // oxlint-disable-next-line typescript/no-explicit-any -- the erased form takes any context
 export type AnyService = (abstract new (ctx: any) => unknown) & {
   readonly contract: Contract<unknown>;
-  readonly scoped?: boolean;
+  readonly perLifetime?: boolean;
 };
 
 /**
@@ -460,11 +488,11 @@ export interface Manifest {
   readonly contracts?: readonly string[];
 
   /**
-   * The code of each error class of the package, in code order: those of
-   * its presets and its own. Present when the build wrote an errors module:
-   * `errors.mjs`.
+   * The code of each exception class of the package, in code order: those of
+   * its presets and its own. Present when the build wrote an exceptions module:
+   * `exceptions.mjs`.
    */
-  readonly errors?: readonly string[];
+  readonly exceptions?: readonly string[];
 
   /** Whether the build wrote a types module: `types.d.mts`. */
   readonly types?: boolean;

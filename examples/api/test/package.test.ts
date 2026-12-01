@@ -12,9 +12,9 @@ import type {
 } from "../.dist/types.mjs";
 
 import {
-  ApiaryError,
-  ForbiddenError,
-  UnauthorizedError,
+  ApiaryException,
+  ForbiddenException,
+  UnauthorizedException,
   UnregisteredServiceError,
   invoke as call,
   isEndpoint,
@@ -77,7 +77,7 @@ const notes: string[] = [];
 
 /** The audit trail of one call of the tests. */
 class FakeAudit implements AuditService {
-  static readonly scoped = true;
+  static readonly perLifetime = true;
   constructor(private readonly ctx: Context) {}
   note(action: string): void {
     notes.push(`${String(this.ctx.caller?.subject)}: ${action}`);
@@ -188,11 +188,11 @@ describe("the built package", () => {
     expect(bundle.contracts).toEqual(manifest.contracts);
   });
 
-  it("exports the error classes, by their codes", async () => {
-    expect(pkg.exports["./errors"].import).toBe("./.dist/errors.mjs");
-    const errors = await import("../.dist/errors.mjs");
-    expect(errors.UserNotFound.code).toBe("user_not_found");
-    expect(manifest.errors).toEqual(["user_not_found"]);
+  it("exports the exception classes, by their codes", async () => {
+    expect(pkg.exports["./exceptions"].import).toBe("./.dist/exceptions.mjs");
+    const exceptions = await import("../.dist/exceptions.mjs");
+    expect(exceptions.UserNotFound.code).toBe("user_not_found");
+    expect(manifest.exceptions).toEqual(["user_not_found"]);
   });
 
   it("ships a class for every contract, so a server registers none", async () => {
@@ -205,7 +205,7 @@ describe("the built package", () => {
       { body: { name: "Ada", email: "ada@example.com" } },
       writer,
     );
-    // The audit of the call is scoped. It wrote its notes to the trail, a
+    // The audit of the call is per lifetime. It wrote its notes to the trail, a
     // singleton, when the call ended.
     const trail = await api.invoke("getAudit", {}, mockCaller(["audit:read"]));
     expect(trail.body).toEqual([`writer: created ${made.body.id}`]);
@@ -475,7 +475,7 @@ describe("the routes", () => {
       { path: { id: userId } },
       reader,
     );
-    await expect(call).rejects.toThrow(ApiaryError);
+    await expect(call).rejects.toThrow(ApiaryException);
     await expect(call).rejects.toMatchObject({
       status: 404,
       code: "user_not_found",
@@ -493,20 +493,22 @@ describe("the routes", () => {
       status: 200,
       body: { subject: "reader", scopes: ["users:read"] },
     });
-    await expect(invoke(me, {}, undefined)).rejects.toThrow(UnauthorizedError);
+    await expect(invoke(me, {}, undefined)).rejects.toThrow(
+      UnauthorizedException,
+    );
   });
 
   it("refuses a caller without the scope", async () => {
     await expect(
       invoke(await route("getUsers"), {}, mockCaller(["users:write"])),
-    ).rejects.toThrow(ForbiddenError);
+    ).rejects.toThrow(ForbiddenException);
     await expect(
       invoke(
         await route("postUsers"),
         { body: { name: "Eve", email: "eve@example.com" } },
         reader,
       ),
-    ).rejects.toThrow(ForbiddenError);
+    ).rejects.toThrow(ForbiddenException);
     await expect(
       invoke(
         await route("getUsersById"),

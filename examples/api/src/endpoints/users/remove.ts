@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { AuditContract } from "../../contracts/audit";
 import { UsersContract } from "../../contracts/users";
-import { UserNotFound } from "../../errors/users";
+import { UserNotFound } from "../../exceptions/users";
 
 /** Removes a user. The status is 204, with no body. */
 export default apiary
@@ -19,7 +19,7 @@ export default apiary
     return undefined;
   })
   .withStatus(204)
-  .withErrors(UserNotFound)
+  .withExceptions(UserNotFound)
   .withScopes("users:write")
   .withTags("users")
   .withSpec({ summary: "Delete a user" });

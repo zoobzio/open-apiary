@@ -5,11 +5,12 @@ import type {
   BodyValidators,
   Definition,
   Endpoint,
-  ErrorSpec,
+  ExceptionSpec,
   Handler,
   Method,
   PathCheck,
   Route,
+  Scope,
   Spec,
   ValidatorsOf,
 } from "./types";
@@ -19,7 +20,7 @@ import type { Contract } from "@open-apiary/container";
 import { contract } from "@open-apiary/container";
 
 import { DEFAULT_STATUS, DEFINITION } from "./constant";
-import { defineError } from "./error";
+import { defineException } from "./exception";
 
 /**
  * Makes an endpoint over a definition. Each method copies the definition with
@@ -47,20 +48,23 @@ const makeEndpoint = <
     [DEFINITION]: definition,
     handle: (handler: Handler<I, O, A>) => next<true, A>({ handler }),
     withAuth: () => next<H, true>({ auth: true }),
-    withScopes: (...scopes: string[]) =>
+    withScopes: (...scopes: Scope[]) =>
       next<H, true>({ scopes: [...definition.scopes, ...scopes] }),
     withTags: (...tags: string[]) =>
       next<H, A>({ tags: [...definition.tags, ...tags] }),
     withStatus: (status: number) => next<H, A>({ status }),
-    withErrors: (...errors: ErrorSpec[]) =>
+    withExceptions: (...exceptions: ExceptionSpec[]) =>
       next<H, A>({
-        errors: [
-          ...definition.errors.filter(
-            (kept) => !errors.some((error) => error.code === kept.code),
+        exceptions: [
+          ...definition.exceptions.filter(
+            (kept) =>
+              !exceptions.some((exception) => exception.code === kept.code),
           ),
-          ...errors.filter(
-            (error, at) =>
-              errors.findLastIndex((other) => other.code === error.code) === at,
+          ...exceptions.filter(
+            (exception, at) =>
+              exceptions.findLastIndex(
+                (other) => other.code === exception.code,
+              ) === at,
           ),
         ],
       }),
@@ -91,7 +95,7 @@ const define =
       input,
       output,
       status: DEFAULT_STATUS[method],
-      errors: [],
+      exceptions: [],
       auth: false,
       scopes: [],
       tags: [],
@@ -121,11 +125,11 @@ const define =
  * export const ClockContract = apiary.contract<Clock>("clock");
  * ```
  *
- * `error` makes the class of an error that an endpoint declares with
- * `withErrors` and that a handler throws.
+ * `exception` makes the class of an exception that an endpoint declares with
+ * `withExceptions` and that a handler throws.
  *
  * ```ts
- * export class UserNotFound extends apiary.error("user_not_found", 404) {}
+ * export class UserNotFound extends apiary.exception("user_not_found", 404) {}
  * ```
  */
 export const apiary = {
@@ -135,7 +139,7 @@ export const apiary = {
   PATCH: define("PATCH"),
   DELETE: define("DELETE"),
   contract,
-  error: defineError,
+  exception: defineException,
 };
 
 /** Whether a value is an endpoint: an object with a definition under {@link DEFINITION}. */

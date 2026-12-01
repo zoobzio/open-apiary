@@ -1,22 +1,24 @@
 import type { ContainerService } from "./container";
-import type { Contract, Resolver, Scope } from "./types";
+import type { Contract, Lifetime, Resolver } from "./types";
 
 import { DisposedError } from "./error";
 import { build, release } from "./utils";
 
 /**
- * One scope of a {@link ContainerService}. It holds the scoped services that
+ * One lifetime of a {@link ContainerService}. It holds the per-lifetime services that
  * its resolves built, and takes each singleton from its container.
  */
-export class ScopeService<C extends Resolver = Resolver> implements Scope<C> {
+export class LifetimeService<
+  C extends Resolver = Resolver,
+> implements Lifetime<C> {
   readonly context: C;
 
   private readonly container: ContainerService<C>;
 
-  /** The scoped services, by key, in the order they were built. */
+  /** The per-lifetime services, by key, in the order they were built. */
   private readonly instances = new Map<string, unknown>();
 
-  /** The keys of the scoped services under construction. */
+  /** The keys of the per-lifetime services under construction. */
   private readonly stack: string[] = [];
 
   private closed = false;
@@ -26,14 +28,14 @@ export class ScopeService<C extends Resolver = Resolver> implements Scope<C> {
     this.context = { ...base, resolve: this.resolve } as C;
   }
 
-  /** The `resolve` of the context of the scope. */
+  /** The `resolve` of the context of the lifetime. */
   private readonly resolve = <T>(contract: Contract<T>): T => {
     if (this.closed) {
-      throw new DisposedError("scope");
+      throw new DisposedError("lifetime");
     }
     const { key } = contract;
     const service = this.container.classOf(key);
-    if (service.scoped !== true) {
+    if (service.perLifetime !== true) {
       return this.container.root.resolve(contract);
     }
     if (this.container.disposed) {

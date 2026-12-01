@@ -1,11 +1,11 @@
-import type { ErrorSpec } from "@open-apiary/schema";
+import type { ExceptionSpec } from "@open-apiary/schema";
 import type { z } from "zod";
 import type { Identified, KitConfig } from "./types";
 
 import {
-  errorsOf,
-  InternalError,
-  isErrorClass,
+  exceptionsOf,
+  InternalException,
+  isExceptionClass,
   PROBLEM_TYPE,
   requiresCaller,
   REASONS,
@@ -89,24 +89,24 @@ interface Header {
 }
 
 /**
- * Makes the headers of the response of an error: one for each member of
+ * Makes the headers of the response of an exception: one for each member of
  * the `headers` validator of its class.
  *
  * @throws When a name is not in lower case, or is `content-type`, which
  * the problem sets.
  */
-const headersOf = (error: ErrorSpec): Record<string, Header> => {
-  if (error.headers === undefined) {
+const headersOf = (exception: ExceptionSpec): Record<string, Header> => {
+  if (exception.headers === undefined) {
     return {};
   }
-  const schema = schemaOf(error.headers, "output");
+  const schema = schemaOf(exception.headers, "output");
   const properties = record(schema.properties) ? schema.properties : {};
   const required = Array.isArray(schema.required) ? schema.required : [];
   const headers: Record<string, Header> = {};
   for (const [name, property] of Object.entries(properties)) {
     if (name !== name.toLowerCase() || name === "content-type") {
       throw new Error(
-        `the error "${error.code}" cannot have the header \`${name}\` — a header is named in lower case, and is not \`content-type\``,
+        `the exception "${exception.code}" cannot have the header \`${name}\` — a header is named in lower case, and is not \`content-type\``,
       );
     }
     headers[name] = { required: required.includes(name), schema: property };
@@ -115,7 +115,7 @@ const headersOf = (error: ErrorSpec): Record<string, Header> => {
 };
 
 /**
- * The name of the component of an error: the code in Pascal case, then
+ * The name of the component of an exception: the code in Pascal case, then
  * `Problem`. `user_not_found` becomes `UserNotFoundProblem`.
  */
 export const componentOf = (code: string): string =>
@@ -126,43 +126,45 @@ export const componentOf = (code: string): string =>
     .join("")}Problem`;
 
 /**
- * Makes the schema of the problem of an error: the members that RFC 9457
+ * Makes the schema of the problem of an exception: the members that RFC 9457
  * defines, `code`, and each extension. The status and the code are
  * constants, and so is a type other than `about:blank`.
  *
- * @throws When the class breaks a rule of `apiary.error`.
+ * @throws When the class breaks a rule of `apiary.exception`.
  */
-const problemSchema = (error: ErrorSpec): Record<string, unknown> => {
-  if (error.code === "") {
+const problemSchema = (exception: ExceptionSpec): Record<string, unknown> => {
+  if (exception.code === "") {
     throw new Error("the code of an error is a string that is not empty");
   }
   if (
-    !Number.isInteger(error.status) ||
-    error.status < 400 ||
-    error.status > 599
+    !Number.isInteger(exception.status) ||
+    exception.status < 400 ||
+    exception.status > 599
   ) {
     throw new Error(
-      `the error "${error.code}" has the status ${error.status}, which is not from 400 to 599`,
+      `the exception "${exception.code}" has the status ${exception.status}, which is not from 400 to 599`,
     );
   }
   const extensions =
-    error.extensions === undefined ? {} : schemaOf(error.extensions, "output");
+    exception.extensions === undefined
+      ? {}
+      : schemaOf(exception.extensions, "output");
   const added = record(extensions.properties) ? extensions.properties : {};
   const taken = RESERVED.filter((member) => member in added);
   if (taken.length > 0) {
     throw new Error(
-      `the extensions of the error "${error.code}" cannot have the ${taken.length === 1 ? "member" : "members"} ${taken.map((member) => `\`${member}\``).join(", ")}`,
+      `the extensions of the exception "${exception.code}" cannot have the ${taken.length === 1 ? "member" : "members"} ${taken.map((member) => `\`${member}\``).join(", ")}`,
     );
   }
   return {
     type: "object",
     properties: {
-      type: { type: "string", format: "uri-reference", const: error.type },
+      type: { type: "string", format: "uri-reference", const: exception.type },
       title: { type: "string" },
-      status: { type: "integer", const: error.status },
+      status: { type: "integer", const: exception.status },
       detail: { type: "string" },
       instance: { type: "string", format: "uri-reference" },
-      code: { type: "string", const: error.code },
+      code: { type: "string", const: exception.code },
       ...added,
     },
     required: [
@@ -176,68 +178,71 @@ const problemSchema = (error: ErrorSpec): Record<string, unknown> => {
 };
 
 /**
- * Checks the class of an error against the rules of `apiary.error`: its
+ * Checks the class of an exception against the rules of `apiary.exception`: its
  * code, its status, the names of its extensions, and the names of its
  * headers.
  *
  * @throws When the class breaks a rule.
  */
-export const checkError = (error: ErrorSpec): void => {
-  problemSchema(error);
-  headersOf(error);
+export const checkException = (exception: ExceptionSpec): void => {
+  problemSchema(exception);
+  headersOf(exception);
 };
 
 /**
- * Makes the error responses of an endpoint: one for each status of the
- * errors that it may answer with, and the 500 of every endpoint. The body
+ * Makes the exception responses of an endpoint: one for each status of the
+ * exceptions that it may answer with, and the 500 of every endpoint. The body
  * of each is a problem details object, with the headers that the class of
- * the error declares. A status with several errors lists them under
+ * the exception declares. A status with several exceptions lists them under
  * `oneOf`. Each schema goes to `problems`, and the response
  * refers to it.
  *
- * @throws When a member of `withErrors` is no class of an error, when a
+ * @throws When a member of `withExceptions` is no class of an exception, when a
  * class breaks a rule, or when two classes of the build share a code.
  */
-const errorResponses = (
+const exceptionResponses = (
   endpoint: Identified,
   problems: Problems,
 ): Record<string, unknown> => {
   const { definition } = endpoint;
-  for (const error of definition.errors) {
-    if (!isErrorClass(error)) {
+  for (const exception of definition.exceptions) {
+    if (!isExceptionClass(exception)) {
       throw new Error(
-        "`withErrors` takes the classes that `apiary.error` makes, such as `withErrors(NotFoundError)`",
+        "`withExceptions` takes the classes that `apiary.exception` makes, such as `withExceptions(NotFoundException)`",
       );
     }
   }
-  const errors = [...errorsOf(definition)];
-  if (!errors.some(({ code }) => code === InternalError.code)) {
-    errors.push(InternalError);
+  const exceptions = [...exceptionsOf(definition)];
+  if (!exceptions.some(({ code }) => code === InternalException.code)) {
+    exceptions.push(InternalException);
   }
 
-  const byStatus = new Map<number, ErrorSpec[]>();
-  for (const error of errors) {
-    if (error.status === definition.status) {
+  const byStatus = new Map<number, ExceptionSpec[]>();
+  for (const exception of exceptions) {
+    if (exception.status === definition.status) {
       throw new Error(
-        `the error "${error.code}" has the status ${error.status}, which is the success status of the endpoint`,
+        `the exception "${exception.code}" has the status ${exception.status}, which is the success status of the endpoint`,
       );
     }
-    const name = componentOf(error.code);
-    const schema = problemSchema(error);
-    const headers = headersOf(error);
+    const name = componentOf(exception.code);
+    const schema = problemSchema(exception);
+    const headers = headersOf(exception);
     const known = problems.get(name);
     if (
       known !== undefined &&
-      (known.title !== error.title ||
+      (known.title !== exception.title ||
         JSON.stringify(known.schema) !== JSON.stringify(schema) ||
         JSON.stringify(known.headers) !== JSON.stringify(headers))
     ) {
       throw new Error(
-        `the error "${error.code}" differs from another error of the API that becomes the component \`${name}\` — an error has one definition`,
+        `the exception "${exception.code}" differs from another exception of the API that becomes the component \`${name}\` — an exception has one definition`,
       );
     }
-    problems.set(name, { title: error.title, schema, headers });
-    byStatus.set(error.status, [...(byStatus.get(error.status) ?? []), error]);
+    problems.set(name, { title: exception.title, schema, headers });
+    byStatus.set(exception.status, [
+      ...(byStatus.get(exception.status) ?? []),
+      exception,
+    ]);
   }
 
   const responses: Record<string, unknown> = {};
@@ -245,18 +250,18 @@ const errorResponses = (
     const refs = group.map(({ code }) => ({
       $ref: `#/components/schemas/${componentOf(code)}`,
     }));
-    // A header is required when every error of the status requires it.
+    // A header is required when every exception of the status requires it.
     const headers: Record<string, Header> = {};
-    for (const error of group) {
-      const own = problems.get(componentOf(error.code))?.headers ?? {};
+    for (const exception of group) {
+      const own = problems.get(componentOf(exception.code))?.headers ?? {};
       for (const [name, header] of Object.entries(own)) {
         headers[name] = { ...header, required: false };
       }
     }
     for (const name of Object.keys(headers)) {
       const every = group.every(
-        (error) =>
-          problems.get(componentOf(error.code))?.headers[name]?.required ===
+        (exception) =>
+          problems.get(componentOf(exception.code))?.headers[name]?.required ===
           true,
       );
       headers[name] = { ...headers[name]!, required: every };
@@ -277,7 +282,7 @@ const errorResponses = (
 /**
  * Makes the operation of an endpoint. The operation has the id, the tags,
  * the parameters of `path`, `query`, and `headers`, the request body, the
- * success response, each error response, and the security requirement. The
+ * success response, each exception response, and the security requirement. The
  * `spec` of the endpoint merges over it, less `operationId`.
  */
 const operation = (
@@ -313,7 +318,7 @@ const operation = (
 
   inferred.responses = {
     [status]: response(status, output),
-    ...errorResponses(endpoint, problems),
+    ...exceptionResponses(endpoint, problems),
   };
 
   if (requiresCaller(definition) && security !== undefined) {
@@ -328,7 +333,7 @@ const operation = (
 /**
  * Derives the OpenAPI document of a build. The document has one path item
  * for each route and one operation for each endpoint, and one schema under
- * `components.schemas` for each error that an endpoint may answer with.
+ * `components.schemas` for each exception that an endpoint may answer with.
  * `info` defaults to the identity of the project. The `openapi` of the
  * config merges over the whole document.
  *
@@ -337,7 +342,7 @@ const operation = (
  * @param identity - The name and the version of the project.
  * @param root - The absolute project root. Issues name files relative to it.
  * @throws InvalidSourceError when a validator has no JSON Schema form, or
- * when an error of an endpoint breaks a rule.
+ * when an exception of an endpoint breaks a rule.
  */
 export const derive = (
   endpoints: Identified[],

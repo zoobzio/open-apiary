@@ -52,7 +52,7 @@ export const toH3Route = (route: string, base = ""): string => {
  * the path parameters of the router, the query, the headers, and the body,
  * and hands them to the service with the caller of the request. What the
  * service answers becomes the response: the status and the body of the
- * endpoint, or the problem details object of an error, as
+ * endpoint, or the problem details object of an exception, as
  * `application/problem+json`. A result with no body is an empty response.
  * The service answers every error of the endpoint, so none reaches h3. An
  * error of `caller` does.

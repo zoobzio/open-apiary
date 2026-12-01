@@ -7,7 +7,7 @@ import {
   UnregisteredServiceError,
   makeContainer,
 } from "@open-apiary/container";
-import { ConflictError, apiary as define } from "@open-apiary/schema";
+import { ConflictException, apiary as define } from "@open-apiary/schema";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -22,7 +22,7 @@ interface Counter {
 }
 const Counter = define.contract<Counter>("counter");
 
-/** What one call knows of itself: a scoped service. */
+/** What one call knows of itself: a per-lifetime service. */
 interface Trace {
   describe(): string;
 }
@@ -43,7 +43,7 @@ class MemoryCounter implements Counter, Disposal {
 }
 
 class CallTrace implements Trace, Disposal {
-  static readonly scoped = true;
+  static readonly perLifetime = true;
   private readonly n: number;
   constructor(private readonly ctx: Context) {
     this.n = ctx.resolve(Counter).next();
@@ -72,9 +72,9 @@ const fail = define
   .GET("/fail", {}, z.null())
   .handle((ctx) => {
     ctx.resolve(Trace);
-    throw new ConflictError("no");
+    throw new ConflictException("no");
   })
-  .withErrors(ConflictError);
+  .withExceptions(ConflictException);
 
 const bundle = {
   endpoints: {
@@ -100,7 +100,7 @@ const bundle = {
 } satisfies Bundle;
 
 describe("a service with registered classes", () => {
-  it("resolves a scoped service once for a call, and again for the next", async () => {
+  it("resolves a per-lifetime service once for a call, and again for the next", async () => {
     log.length = 0;
     const apiary = makeApiary(bundle)
       .register(Counter, MemoryCounter)
@@ -111,7 +111,7 @@ describe("a service with registered classes", () => {
       trace: "getTrace #1 by anonymous",
       same: true,
     });
-    // The scoped service ends with the call. The singleton stays.
+    // The per-lifetime service ends with the call. The singleton stays.
     expect(log).toEqual(["trace 1 disposed"]);
 
     const second = await apiary.invoke(
@@ -123,7 +123,7 @@ describe("a service with registered classes", () => {
     expect(log).toEqual(["trace 1 disposed", "trace 2 disposed"]);
   });
 
-  it("disposes the scope of a handler that throws, and keeps its error", async () => {
+  it("disposes the lifetime of a handler that throws, and keeps its error", async () => {
     log.length = 0;
     const apiary = makeApiary(bundle)
       .register(Counter, MemoryCounter)
@@ -204,7 +204,7 @@ describe("invoke with one endpoint", () => {
 
   it("throws the error of a dispose after a handler that returned", async () => {
     class Stuck implements Trace, Disposal {
-      static readonly scoped = true;
+      static readonly perLifetime = true;
       describe(): string {
         return "stuck";
       }

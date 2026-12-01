@@ -1,5 +1,5 @@
 import { mockApiary, mockBundle } from "@open-apiary/testing";
-import { apiary, ConflictError, NotFoundError } from "open-apiary";
+import { apiary, ConflictException, NotFoundException } from "open-apiary";
 import { z } from "zod";
 
 /** The id of the one user that `getUsersById` finds. */
@@ -26,11 +26,11 @@ export const endpoints = {
     .GET("/users/{id}", { path: z.object({ id: z.uuid() }) }, User)
     .handle((_ctx, input) => {
       if (input.path.id === MISSING) {
-        throw new NotFoundError("no such user");
+        throw new NotFoundException("no such user");
       }
       return { id: input.path.id, name: "Ada" };
     })
-    .withErrors(NotFoundError)
+    .withExceptions(NotFoundException)
     .withScopes("users:read"),
   getUsersMe: apiary
     .GET("/users/me", {}, User)
@@ -69,7 +69,7 @@ export const endpoints = {
     throw new Error("boom");
   }),
   getUndeclared: apiary.GET("/undeclared", {}, User).handle(() => {
-    throw new ConflictError("taken");
+    throw new ConflictException("taken");
   }),
 };
 

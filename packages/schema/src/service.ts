@@ -10,7 +10,7 @@ import { contract } from "@open-apiary/container";
  * with its own class to write elsewhere.
  *
  * The service is a singleton, so that every service of an API can hold
- * it: a singleton cannot hold a scoped one.
+ * it: a singleton cannot hold a per-lifetime one.
  */
 export const LogContract = contract<Log>("apiary:log");
 
@@ -26,7 +26,7 @@ export const LogContract = contract<Log>("apiary:log");
  *   get(id: string): User {
  *     const user = this.users.get(id);
  *     if (user === undefined) {
- *       throw new NotFoundError(`no user with id ${id}`);
+ *       throw new NotFoundException(`no user with id ${id}`);
  *     }
  *     this.log.info("user read", { id });
  *     return user;
@@ -34,12 +34,12 @@ export const LogContract = contract<Log>("apiary:log");
  * }
  * ```
  *
- * A scoped service names its context, and reads the call from it:
+ * A per-lifetime service names its context, and reads the call from it:
  *
  * ```ts
  * export default class RequestAudit extends Service<Context> implements Audit {
  *   static readonly contract = AuditContract;
- *   static readonly scoped = true;
+ *   static readonly perLifetime = true;
  *
  *   note(action: string): void {
  *     this.log.info(action, { endpoint: this.ctx.endpoint.id });

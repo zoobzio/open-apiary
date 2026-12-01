@@ -6,7 +6,7 @@ import { InvalidSourceError } from "../src/error";
 import {
   scan,
   scanContracts,
-  scanErrors,
+  scanExceptions,
   scanServices,
   walk,
 } from "../src/scan";
@@ -129,19 +129,19 @@ describe("scanContracts", () => {
   });
 });
 
-describe("scanErrors", () => {
-  it("rejects a name or a code that two files share, a class that breaks a rule, a default export, and a file with no error", async () => {
-    const at = (file: string): string => join("src", "errors", file);
+describe("scanExceptions", () => {
+  it("rejects a name or a code that two files share, a class that breaks a rule, a default export, and a file with no exception", async () => {
+    const at = (file: string): string => join("src", "exceptions", file);
     const issues = await rejected(
-      scanErrors(join(STRAYS, "src", "errors"), STRAYS),
+      scanExceptions(join(STRAYS, "src", "exceptions"), STRAYS),
     );
     expect(issues).toEqual([
-      `${at("second.ts")}: the error code "missing" is also used in ${at("first.ts")}`,
-      `${at("second.ts")}: the error "fine" has the status 200, which is not from 400 to 599`,
-      `${at("second.ts")}: the error "loud" cannot have the header \`Retry-After\` — a header is named in lower case, and is not \`content-type\``,
+      `${at("second.ts")}: the exception code "missing" is also used in ${at("first.ts")}`,
+      `${at("second.ts")}: the exception "fine" has the status 200, which is not from 400 to 599`,
+      `${at("second.ts")}: the exception "loud" cannot have the header \`Retry-After\` — a header is named in lower case, and is not \`content-type\``,
       `${at("second.ts")}: the export \`Shared\` is also in ${at("first.ts")}`,
-      `${at("third.ts")}: the error "hidden" is the default export — export it by name, since an endpoint imports it by name`,
-      `${at("third.ts")}: the file exports no error — export a class that extends \`apiary.error()\` by name, or start the name of a helper with "_"`,
+      `${at("third.ts")}: the exception "hidden" is the default export — export it by name, since an endpoint imports it by name`,
+      `${at("third.ts")}: the file exports no exception — export a class that extends \`apiary.exception()\` by name, or start the name of a helper with "_"`,
     ]);
   });
 });

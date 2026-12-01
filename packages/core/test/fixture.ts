@@ -7,12 +7,12 @@ import { z } from "zod";
 export const User = z.object({ id: z.string(), name: z.string() });
 export const Id = z.object({ id: z.string() });
 
-/* The error of `getUser`, with one extension. */
-export class UserNotFound extends apiary.error("user_not_found", 404, {
+/* The exception of `getUser`, with one extension. */
+export class UserNotFound extends apiary.exception("user_not_found", 404, {
   extensions: z.object({ id: z.string() }),
 }) {}
 
-/* An endpoint with a path parameter, a scope, a tag, and an error. */
+/* An endpoint with a path parameter, a scope, a tag, and an exception. */
 export const getUser = apiary
   .GET("/users/{id}", { path: Id }, User)
   .handle((_ctx, input) => {
@@ -23,7 +23,7 @@ export const getUser = apiary
   })
   .withScopes("users:read")
   .withTags("users")
-  .withErrors(UserNotFound);
+  .withExceptions(UserNotFound);
 
 /* An endpoint with no scopes, which reports its context. */
 export const whoami = apiary

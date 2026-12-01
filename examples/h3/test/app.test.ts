@@ -142,7 +142,7 @@ describe("the h3 example", () => {
   });
 
   it("writes the notes of each request to the trail when the request ends", async () => {
-    // The audit of a request is scoped, and the trail is a singleton: both
+    // The audit of a request is per lifetime, and the trail is a singleton: both
     // are services of the API package, and the server registered neither.
     const res = await send("/api/audit", { token: "auditor-token" });
     expect(res.status).toBe(200);

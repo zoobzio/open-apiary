@@ -13,7 +13,7 @@ import {
   makeContainer,
 } from "../src";
 
-/** The context of a scope in the tests: a name, and the resolver. */
+/** The context of a lifetime in the tests: a name, and the resolver. */
 interface Ctx extends Resolver {
   readonly name: string;
 }
@@ -39,9 +39,9 @@ class FixedClock implements Clock {
   }
 }
 
-/** A scoped service that reads its context and a singleton. */
-class ScopedGreeter implements Greeter {
-  static readonly scoped = true;
+/** A per-lifetime service that reads its context and a singleton. */
+class LifetimeGreeter implements Greeter {
+  static readonly perLifetime = true;
   private readonly clock: Clock;
   constructor(private readonly ctx: Ctx) {
     this.clock = ctx.resolve(Clock);
@@ -52,10 +52,10 @@ class ScopedGreeter implements Greeter {
 }
 
 /** Makes a class that records its disposal under a label. */
-const tracked = (label: string, log: string[], scoped: boolean) =>
-  scoped
+const tracked = (label: string, log: string[], perLifetime: boolean) =>
+  perLifetime
     ? class implements Disposal {
-        static readonly scoped = true;
+        static readonly perLifetime = true;
         dispose = (): void => {
           log.push(label);
         };
@@ -84,15 +84,15 @@ describe("a singleton", () => {
     const container = makeContainer<Ctx>().register(Clock, FixedClock);
     expect(FixedClock.built).toBe(0);
 
-    const one = container.scope({ name: "one" });
-    const two = container.scope({ name: "two" });
+    const one = container.lifetime({ name: "one" });
+    const two = container.lifetime({ name: "two" });
     const clock = one.context.resolve(Clock);
     expect(two.context.resolve(Clock)).toBe(clock);
     expect(FixedClock.built).toBe(1);
     expectTypeOf(clock).toEqualTypeOf<Clock>();
   });
 
-  it("cannot resolve a scoped service", () => {
+  it("cannot resolve a per-lifetime service", () => {
     class Holder {
       constructor(ctx: Resolver) {
         ctx.resolve(Greeter);
@@ -101,34 +101,34 @@ describe("a singleton", () => {
     const Holder_ = contract<Holder>("holder");
     const container = makeContainer<Ctx>()
       .register(Clock, FixedClock)
-      .register(Greeter, ScopedGreeter)
+      .register(Greeter, LifetimeGreeter)
       .register(Holder_, Holder);
-    const { context } = container.scope({ name: "one" });
+    const { context } = container.lifetime({ name: "one" });
     expect(() => context.resolve(Holder_)).toThrow(CaptiveServiceError);
   });
 });
 
-describe("a scoped service", () => {
+describe("a per-lifetime service", () => {
   const container = makeContainer<Ctx>()
     .register(Clock, FixedClock)
-    .register(Greeter, ScopedGreeter);
+    .register(Greeter, LifetimeGreeter);
 
-  it("is built once in a scope, from the context of the scope", () => {
-    const { context } = container.scope({ name: "one" });
+  it("is built once in a lifetime, from the context of the lifetime", () => {
+    const { context } = container.lifetime({ name: "one" });
     const greeter = context.resolve(Greeter);
     expect(greeter.greet()).toBe("one at 42");
     expect(context.resolve(Greeter)).toBe(greeter);
   });
 
-  it("is built again in another scope", () => {
-    const one = container.scope({ name: "one" }).context.resolve(Greeter);
-    const two = container.scope({ name: "two" }).context.resolve(Greeter);
+  it("is built again in another lifetime", () => {
+    const one = container.lifetime({ name: "one" }).context.resolve(Greeter);
+    const two = container.lifetime({ name: "two" }).context.resolve(Greeter);
     expect(two).not.toBe(one);
     expect(two.greet()).toBe("two at 42");
   });
 
   it("resolves through a destructured resolve", () => {
-    const { resolve } = container.scope({ name: "one" }).context;
+    const { resolve } = container.lifetime({ name: "one" }).context;
     expect(resolve(Greeter).greet()).toBe("one at 42");
   });
 });
@@ -146,7 +146,7 @@ describe("register", () => {
     const again = contract<Clock>("clock");
     expect(container.has(again)).toBe(true);
     expect(container.has(Greeter)).toBe(false);
-    expect(container.scope({}).context.resolve(again).now()).toBe(42);
+    expect(container.lifetime({}).context.resolve(again).now()).toBe(42);
   });
 
   it("rejects a class that does not satisfy the contract", () => {
@@ -170,30 +170,30 @@ describe("provide", () => {
   it("fills a contract that no class is registered under", () => {
     const container = makeContainer().provide(Clock, FixedClock);
     expect(container.has(Clock)).toBe(true);
-    expect(container.scope({}).context.resolve(Clock).now()).toBe(42);
+    expect(container.lifetime({}).context.resolve(Clock).now()).toBe(42);
   });
 
   it("gives way to a later provide", () => {
     const container = makeContainer()
       .provide(Clock, FixedClock)
       .provide(Clock, LateClock);
-    expect(container.scope({}).context.resolve(Clock).now()).toBe(7);
+    expect(container.lifetime({}).context.resolve(Clock).now()).toBe(7);
   });
 
   it("gives way to a registered class, before it or after it", () => {
     const after = makeContainer()
       .provide(Clock, LateClock)
       .register(Clock, FixedClock);
-    expect(after.scope({}).context.resolve(Clock).now()).toBe(42);
+    expect(after.lifetime({}).context.resolve(Clock).now()).toBe(42);
     const before = makeContainer()
       .register(Clock, FixedClock)
       .provide(Clock, LateClock);
-    expect(before.scope({}).context.resolve(Clock).now()).toBe(42);
+    expect(before.lifetime({}).context.resolve(Clock).now()).toBe(42);
   });
 
   it("rejects a change of the class of a singleton that a resolve built", () => {
     const container = makeContainer().provide(Clock, FixedClock);
-    container.scope({}).context.resolve(Clock);
+    container.lifetime({}).context.resolve(Clock);
     expect(() => container.provide(Clock, LateClock)).toThrow(
       DuplicateServiceError,
     );
@@ -211,7 +211,7 @@ describe("provide", () => {
 
 describe("resolve", () => {
   it("throws for a contract with no class", () => {
-    const { context } = makeContainer().scope({});
+    const { context } = makeContainer().lifetime({});
     expect(() => context.resolve(Clock)).toThrow(UnregisteredServiceError);
     expect(() => context.resolve(Clock)).toThrow(/"clock"/);
   });
@@ -236,7 +236,7 @@ describe("resolve", () => {
           }
         },
       );
-    const { context } = container.scope({});
+    const { context } = container.lifetime({});
     let caught: unknown;
     try {
       context.resolve(A);
@@ -262,7 +262,7 @@ describe("resolve", () => {
         }
       },
     );
-    const { context } = container.scope({});
+    const { context } = container.lifetime({});
     expect(() => context.resolve(Flaky)).toThrow("down");
     fail = false;
     expect(context.resolve(Flaky)).toBeDefined();
@@ -274,29 +274,29 @@ describe("dispose", () => {
   const B = contract<Disposal>("b");
   const S = contract<Disposal>("s");
 
-  it("disposes the scoped services of a scope, the last one first", async () => {
+  it("disposes the per-lifetime services of a lifetime, the last one first", async () => {
     const log: string[] = [];
     const container = makeContainer()
       .register(A, tracked("a", log, true))
       .register(B, tracked("b", log, true))
       .register(S, tracked("s", log, false));
-    const scope = container.scope({});
-    scope.context.resolve(A);
-    scope.context.resolve(B);
-    scope.context.resolve(S);
+    const lifetime = container.lifetime({});
+    lifetime.context.resolve(A);
+    lifetime.context.resolve(B);
+    lifetime.context.resolve(S);
 
-    await scope.dispose();
+    await lifetime.dispose();
     expect(log).toEqual(["b", "a"]);
-    expect(() => scope.context.resolve(A)).toThrow(DisposedError);
+    expect(() => lifetime.context.resolve(A)).toThrow(DisposedError);
 
-    await scope.dispose();
+    await lifetime.dispose();
     expect(log).toEqual(["b", "a"]);
   });
 
   it("disposes only what was built", async () => {
     const log: string[] = [];
     const container = makeContainer().register(A, tracked("a", log, true));
-    await container.scope({}).dispose();
+    await container.lifetime({}).dispose();
     expect(log).toEqual([]);
   });
 
@@ -305,13 +305,13 @@ describe("dispose", () => {
     const container = makeContainer()
       .register(S, tracked("s", log, false))
       .register(A, tracked("a", log, true));
-    const scope = container.scope({});
-    scope.context.resolve(S);
+    const lifetime = container.lifetime({});
+    lifetime.context.resolve(S);
 
     await container.dispose();
     expect(log).toEqual(["s"]);
-    expect(() => scope.context.resolve(S)).toThrow(DisposedError);
-    expect(() => scope.context.resolve(A)).toThrow(DisposedError);
+    expect(() => lifetime.context.resolve(S)).toThrow(DisposedError);
+    expect(() => lifetime.context.resolve(A)).toThrow(DisposedError);
     expect(() => container.register(B, tracked("b", log, false))).toThrow(
       DisposedError,
     );
@@ -320,7 +320,7 @@ describe("dispose", () => {
   it("disposes every service when one fails", async () => {
     const log: string[] = [];
     const failing = class implements Disposal {
-      static readonly scoped = true;
+      static readonly perLifetime = true;
       dispose = (): void => {
         throw new Error("stuck");
       };
@@ -328,17 +328,17 @@ describe("dispose", () => {
     const container = makeContainer()
       .register(A, tracked("a", log, true))
       .register(B, failing);
-    const scope = container.scope({});
-    scope.context.resolve(A);
-    scope.context.resolve(B);
-    await expect(scope.dispose()).rejects.toThrow("stuck");
+    const lifetime = container.lifetime({});
+    lifetime.context.resolve(A);
+    lifetime.context.resolve(B);
+    await expect(lifetime.dispose()).rejects.toThrow("stuck");
     expect(log).toEqual(["a"]);
   });
 
   it("throws several failures as one AggregateError", async () => {
     const failing = () =>
       class implements Disposal {
-        static readonly scoped = true;
+        static readonly perLifetime = true;
         dispose = (): void => {
           throw new Error("stuck");
         };
@@ -346,10 +346,10 @@ describe("dispose", () => {
     const container = makeContainer()
       .register(A, failing())
       .register(B, failing());
-    const scope = container.scope({});
-    scope.context.resolve(A);
-    scope.context.resolve(B);
-    await expect(scope.dispose()).rejects.toBeInstanceOf(AggregateError);
+    const lifetime = container.lifetime({});
+    lifetime.context.resolve(A);
+    lifetime.context.resolve(B);
+    await expect(lifetime.dispose()).rejects.toBeInstanceOf(AggregateError);
   });
 });
 

@@ -26,14 +26,14 @@ export const DEFAULT_STATUS: {
 };
 
 /**
- * The key that marks an error of an API. Every {@link ApiaryError} holds it,
+ * The key that marks an exception of an API. Every {@link ApiaryException} holds it,
  * so the core knows one that a second copy of this package made. The key is
  * a registered symbol, as {@link DEFINITION} is.
  */
 export const PROBLEM: unique symbol = Symbol.for("open-apiary.problem");
 
 /**
- * The media type of an error response: a problem details object, as
+ * The media type of an exception response: a problem details object, as
  * RFC 9457 defines it.
  */
 export const PROBLEM_TYPE = "application/problem+json";
@@ -45,7 +45,7 @@ export const PROBLEM_TYPE = "application/problem+json";
 export const BLANK_TYPE = "about:blank";
 
 /**
- * The members that RFC 9457 defines, and `code`. The extensions of an error
+ * The members that RFC 9457 defines, and `code`. The extensions of an exception
  * can name none of them.
  */
 export const RESERVED = [

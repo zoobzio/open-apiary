@@ -4,39 +4,39 @@ import { z } from "zod";
 import { DEFINITION, PROBLEM } from "../src/constant";
 import { apiary } from "../src/endpoint";
 import {
-  ApiaryError,
-  BadGatewayError,
-  defineError,
-  errorsOf,
-  ForbiddenError,
-  InternalError,
-  InvalidInputError,
-  isApiaryError,
-  isErrorClass,
-  MethodNotAllowedError,
-  NotFoundError,
+  ApiaryException,
+  BadGatewayException,
+  defineException,
+  exceptionsOf,
+  ForbiddenException,
+  InternalException,
+  InvalidInputException,
+  isApiaryException,
+  isExceptionClass,
+  MethodNotAllowedException,
+  NotFoundException,
   problemOf,
-  TooManyRequestsError,
-  UnauthorizedError,
-} from "../src/error";
+  TooManyRequestsException,
+  UnauthorizedException,
+} from "../src/exception";
 import { Id, User } from "./fixture";
 
-class UserNotFound extends defineError("user_not_found", 404, {
+class UserNotFound extends defineException("user_not_found", 404, {
   extensions: z.object({ id: z.string() }),
 }) {}
 
-describe("defineError", () => {
+describe("defineException", () => {
   it("makes a class that holds the code, the status, the title, and the type", () => {
     expect(UserNotFound.code).toBe("user_not_found");
     expect(UserNotFound.status).toBe(404);
     expect(UserNotFound.title).toBe("Not Found");
     expect(UserNotFound.type).toBe("about:blank");
     expect(UserNotFound.extensions).toBeInstanceOf(z.ZodObject);
-    expect(NotFoundError.extensions).toBeUndefined();
+    expect(NotFoundException.extensions).toBeUndefined();
   });
 
   it("takes a title and a type from the options", () => {
-    const Quota = defineError("quota_exceeded", 429, {
+    const Quota = defineException("quota_exceeded", 429, {
       title: "Quota Exceeded",
       type: "https://example.com/problems/quota",
     });
@@ -45,16 +45,16 @@ describe("defineError", () => {
   });
 
   it("titles a status with no reason phrase after the status", () => {
-    expect(defineError("odd", 499).title).toBe("Status 499");
+    expect(defineException("odd", 499).title).toBe("Status 499");
   });
 
   it("takes the headers after the extensions, and before the detail", () => {
-    class Busy extends defineError("busy", 429, {
+    class Busy extends defineException("busy", 429, {
       extensions: z.object({ queue: z.string() }),
       headers: z.object({ "retry-after": z.string() }),
     }) {}
     expect(Busy.headers).toBeInstanceOf(z.ZodObject);
-    expect(NotFoundError.headers).toBeUndefined();
+    expect(NotFoundException.headers).toBeUndefined();
     expectTypeOf(Busy).constructorParameters.toEqualTypeOf<
       [
         extensions: { queue: string },
@@ -72,31 +72,31 @@ describe("defineError", () => {
   });
 
   it("requires the headers that the class requires, and no other", () => {
-    expectTypeOf(TooManyRequestsError).constructorParameters.toEqualTypeOf<
+    expectTypeOf(TooManyRequestsException).constructorParameters.toEqualTypeOf<
       [headers: { "retry-after": string }, detail?: string]
     >();
-    expectTypeOf(UnauthorizedError).constructorParameters.toEqualTypeOf<
+    expectTypeOf(UnauthorizedException).constructorParameters.toEqualTypeOf<
       [headers?: { "www-authenticate"?: string | undefined }, detail?: string]
     >();
     expect(
-      new MethodNotAllowedError({ allow: "GET" }, "read only"),
+      new MethodNotAllowedException({ allow: "GET" }, "read only"),
     ).toMatchObject({
       status: 405,
       headers: { allow: "GET" },
       detail: "read only",
     });
-    expect(new UnauthorizedError()).toMatchObject({
+    expect(new UnauthorizedException()).toMatchObject({
       headers: {},
       detail: undefined,
     });
-    expect(new NotFoundError("gone")).toMatchObject({
+    expect(new NotFoundException("gone")).toMatchObject({
       headers: {},
       detail: "gone",
     });
   });
 
-  it("is what `apiary.error` is", () => {
-    expect(apiary.error).toBe(defineError);
+  it("is what `apiary.exception` is", () => {
+    expect(apiary.exception).toBe(defineException);
   });
 
   it("types the code and the arguments of the constructor", () => {
@@ -104,81 +104,81 @@ describe("defineError", () => {
     expectTypeOf(UserNotFound).constructorParameters.toEqualTypeOf<
       [extensions: { id: string }, detail?: string]
     >();
-    expectTypeOf(NotFoundError).constructorParameters.toEqualTypeOf<
+    expectTypeOf(NotFoundException).constructorParameters.toEqualTypeOf<
       [detail?: string]
     >();
-    expectTypeOf(ForbiddenError).constructorParameters.toEqualTypeOf<
+    expectTypeOf(ForbiddenException).constructorParameters.toEqualTypeOf<
       [extensions?: { scopes?: string[] | undefined }, detail?: string]
     >();
   });
 });
 
-describe("an error", () => {
+describe("an exception", () => {
   it("carries what its class says, the detail, and the extensions", () => {
-    const error = new UserNotFound({ id: "42" }, "no user with id 42");
-    expect(error.code).toBe("user_not_found");
-    expect(error.status).toBe(404);
-    expect(error.title).toBe("Not Found");
-    expect(error.type).toBe("about:blank");
-    expect(error.detail).toBe("no user with id 42");
-    expect(error.message).toBe("no user with id 42");
-    expect(error.extensions).toEqual({ id: "42" });
+    const exception = new UserNotFound({ id: "42" }, "no user with id 42");
+    expect(exception.code).toBe("user_not_found");
+    expect(exception.status).toBe(404);
+    expect(exception.title).toBe("Not Found");
+    expect(exception.type).toBe("about:blank");
+    expect(exception.detail).toBe("no user with id 42");
+    expect(exception.message).toBe("no user with id 42");
+    expect(exception.extensions).toEqual({ id: "42" });
   });
 
   it("has the title as its message when the throw gives no detail", () => {
-    const error = new NotFoundError();
-    expect(error.detail).toBeUndefined();
-    expect(error.message).toBe("Not Found");
-    expect(error.extensions).toEqual({});
+    const exception = new NotFoundException();
+    expect(exception.detail).toBeUndefined();
+    expect(exception.message).toBe("Not Found");
+    expect(exception.extensions).toEqual({});
   });
 
   it("takes the detail alone when its class has no extensions", () => {
-    expect(new NotFoundError("no such user").detail).toBe("no such user");
+    expect(new NotFoundException("no such user").detail).toBe("no such user");
   });
 
   it("has no extensions when its class makes them optional and the throw gives none", () => {
-    expect(new ForbiddenError().extensions).toEqual({});
+    expect(new ForbiddenException().extensions).toEqual({});
   });
 
   it("is named after the class", () => {
     expect(new UserNotFound({ id: "42" }).name).toBe("UserNotFound");
-    expect(new BadGatewayError().name).toBe("BadGatewayError");
+    expect(new BadGatewayException().name).toBe("BadGatewayException");
   });
 
-  it("is an Error and an ApiaryError", () => {
-    const error = new UserNotFound({ id: "42" });
-    expect(error).toBeInstanceOf(UserNotFound);
-    expect(error).toBeInstanceOf(ApiaryError);
-    expect(error).toBeInstanceOf(Error);
-    expect(error.stack).toBeDefined();
+  it("is an Error and an ApiaryException", () => {
+    const exception = new UserNotFound({ id: "42" });
+    expect(exception).toBeInstanceOf(UserNotFound);
+    expect(exception).toBeInstanceOf(ApiaryException);
+    expect(exception).toBeInstanceOf(Error);
+    expect(exception.stack).toBeDefined();
   });
 });
 
-describe("isApiaryError", () => {
-  it("holds for an error of a class", () => {
-    expect(isApiaryError(new NotFoundError())).toBe(true);
+describe("isApiaryException", () => {
+  it("holds for an exception of a class", () => {
+    expect(isApiaryException(new NotFoundException())).toBe(true);
   });
 
-  it("holds for an error that another copy of the package made", () => {
+  it("holds for an exception that another copy of the package made", () => {
     const foreign = Object.assign(new Error("no"), { [PROBLEM]: true });
-    expect(isApiaryError(foreign)).toBe(true);
+    expect(isApiaryException(foreign)).toBe(true);
   });
 
   it("fails for any other value", () => {
-    expect(isApiaryError(new Error("boom"))).toBe(false);
-    expect(isApiaryError({ status: 404 })).toBe(false);
-    expect(isApiaryError(null)).toBe(false);
-    expect(isApiaryError("not_found")).toBe(false);
+    expect(isApiaryException(new Error("boom"))).toBe(false);
+    expect(isApiaryException({ status: 404 })).toBe(false);
+    expect(isApiaryException(null)).toBe(false);
+    expect(isApiaryException("not_found")).toBe(false);
   });
 });
 
-describe("isErrorClass", () => {
-  it("holds for a class of an error and fails for any other value", () => {
-    expect(isErrorClass(NotFoundError)).toBe(true);
-    expect(isErrorClass(UserNotFound)).toBe(true);
-    expect(isErrorClass(Error)).toBe(false);
-    expect(isErrorClass({ 404: z.object({}) })).toBe(false);
-    expect(isErrorClass(new NotFoundError())).toBe(false);
+describe("isExceptionClass", () => {
+  it("holds for a class of an exception and fails for any other value", () => {
+    expect(isExceptionClass(NotFoundException)).toBe(true);
+    expect(isExceptionClass(UserNotFound)).toBe(true);
+    expect(isExceptionClass(Error)).toBe(false);
+    expect(isExceptionClass({ 404: z.object({}) })).toBe(false);
+    expect(isExceptionClass(new NotFoundException())).toBe(false);
   });
 });
 
@@ -204,7 +204,7 @@ describe("problemOf", () => {
   });
 
   it("leaves out the detail when the throw gave none", () => {
-    expect(problemOf(new NotFoundError())).toEqual({
+    expect(problemOf(new NotFoundException())).toEqual({
       type: "about:blank",
       title: "Not Found",
       status: 404,
@@ -213,7 +213,7 @@ describe("problemOf", () => {
   });
 
   it("never lets an extension replace a member", () => {
-    const Sly = defineError("sly", 409, {
+    const Sly = defineException("sly", 409, {
       extensions: z.object({ status: z.number(), code: z.string() }),
     });
     const problem = problemOf(new Sly({ status: 200, code: "fine" }));
@@ -221,43 +221,43 @@ describe("problemOf", () => {
     expect(problem.code).toBe("sly");
   });
 
-  it("sends the extensions that the caller gives in place of those of the error", () => {
-    const error = new UserNotFound({ id: "42" });
-    expect(problemOf(error, { id: "parsed" }).id).toBe("parsed");
+  it("sends the extensions that the caller gives in place of those of the exception", () => {
+    const exception = new UserNotFound({ id: "42" });
+    expect(problemOf(exception, { id: "parsed" }).id).toBe("parsed");
   });
 });
 
-describe("errorsOf", () => {
-  const codes = (endpoint: Parameters<typeof errorsOf>[0]) =>
-    errorsOf(endpoint).map(({ code }) => code);
+describe("exceptionsOf", () => {
+  const codes = (endpoint: Parameters<typeof exceptionsOf>[0]) =>
+    exceptionsOf(endpoint).map(({ code }) => code);
 
-  it("is empty for an endpoint with no validator, no scope, and no error", () => {
+  it("is empty for an endpoint with no validator, no scope, and no exception", () => {
     expect(codes(apiary.GET("/users", {}, User)[DEFINITION])).toEqual([]);
   });
 
   it("has the invalid input for an endpoint with a validator", () => {
     const endpoint = apiary.GET("/users/{id}", { path: Id }, User);
-    expect(errorsOf(endpoint[DEFINITION])).toEqual([InvalidInputError]);
+    expect(exceptionsOf(endpoint[DEFINITION])).toEqual([InvalidInputException]);
   });
 
   it("has the unauthorized for an endpoint that requires a caller", () => {
     const endpoint = apiary.GET("/me", {}, User).withAuth();
-    expect(errorsOf(endpoint[DEFINITION])).toEqual([UnauthorizedError]);
+    expect(exceptionsOf(endpoint[DEFINITION])).toEqual([UnauthorizedException]);
   });
 
   it("has the unauthorized and the forbidden for an endpoint with scopes", () => {
     const endpoint = apiary.GET("/users", {}, User).withScopes("users:read");
-    expect(errorsOf(endpoint[DEFINITION])).toEqual([
-      UnauthorizedError,
-      ForbiddenError,
+    expect(exceptionsOf(endpoint[DEFINITION])).toEqual([
+      UnauthorizedException,
+      ForbiddenException,
     ]);
   });
 
-  it("lists the implicit errors, then the declared ones", () => {
+  it("lists the implicit exceptions, then the declared ones", () => {
     const endpoint = apiary
       .GET("/users/{id}", { path: Id }, User)
       .withScopes("users:read")
-      .withErrors(UserNotFound, BadGatewayError);
+      .withExceptions(UserNotFound, BadGatewayException);
     expect(codes(endpoint[DEFINITION])).toEqual([
       "invalid_input",
       "unauthorized",
@@ -268,26 +268,29 @@ describe("errorsOf", () => {
   });
 
   it("lets a declared class take the place of an implicit one with its code", () => {
-    class Mine extends defineError("forbidden", 403, { title: "No" }) {}
+    class Mine extends defineException("forbidden", 403, { title: "No" }) {}
     const endpoint = apiary
       .GET("/users", {}, User)
       .withScopes("users:read")
-      .withErrors(Mine);
-    expect(errorsOf(endpoint[DEFINITION])).toEqual([UnauthorizedError, Mine]);
+      .withExceptions(Mine);
+    expect(exceptionsOf(endpoint[DEFINITION])).toEqual([
+      UnauthorizedException,
+      Mine,
+    ]);
   });
 });
 
-describe("the stock errors", () => {
+describe("the stock exceptions", () => {
   it("have the status and the code of their name", () => {
-    expect([InternalError.status, InternalError.code]).toEqual([
+    expect([InternalException.status, InternalException.code]).toEqual([
       500,
       "internal_error",
     ]);
-    expect([BadGatewayError.status, BadGatewayError.code]).toEqual([
+    expect([BadGatewayException.status, BadGatewayException.code]).toEqual([
       502,
       "bad_gateway",
     ]);
-    expect([InvalidInputError.status, InvalidInputError.code]).toEqual([
+    expect([InvalidInputException.status, InvalidInputException.code]).toEqual([
       400,
       "invalid_input",
     ]);

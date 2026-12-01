@@ -8,7 +8,7 @@ import { operationId, requiresCaller } from "@open-apiary/schema";
 import {
   CONTRACTS,
   ENDPOINTS,
-  ERRORS,
+  EXCEPTIONS,
   OUT_DIR,
   SERVICES,
   SOURCE,
@@ -33,8 +33,8 @@ export interface ResolvedPaths {
   /** The absolute contracts directory, when the source has one. */
   contracts?: string;
 
-  /** The absolute errors directory, when the source has one. */
-  errors?: string;
+  /** The absolute exceptions directory, when the source has one. */
+  exceptions?: string;
 
   /** The absolute types directory, when the source has one. */
   types?: string;
@@ -77,7 +77,7 @@ const inside = (rel: string): boolean => {
  * is the name of a package, once. The output directory stays inside the
  * project root and is not the root, because a build empties it. A
  * `security` names a scheme that `openapi.components.securitySchemes`
- * declares.
+ * declares. `scopes` is a list of names, each once.
  *
  * @param config - The config.
  * @param root - The absolute project root.
@@ -156,11 +156,28 @@ export const validateConfig = (
     }
   }
 
+  if (config.scopes !== undefined) {
+    if (
+      !Array.isArray(config.scopes) ||
+      !config.scopes.every((scope) => typeof scope === "string" && scope !== "")
+    ) {
+      issues.push("`scopes` must be a list of scope names");
+    } else {
+      const seen = new Set<string>();
+      for (const scope of config.scopes) {
+        if (seen.has(scope)) {
+          issues.push(`\`scopes\` lists "${scope}" twice`);
+        }
+        seen.add(scope);
+      }
+    }
+  }
+
   if (issues.length > 0) {
     throw new InvalidConfigError(issues);
   }
   const layout: { [name: string]: string } = {};
-  for (const name of [ENDPOINTS, SERVICES, CONTRACTS, ERRORS, TYPES]) {
+  for (const name of [ENDPOINTS, SERVICES, CONTRACTS, EXCEPTIONS, TYPES]) {
     if (source !== undefined && directory(resolve(source, name))) {
       layout[name] = resolve(source, name);
     }
@@ -170,7 +187,7 @@ export const validateConfig = (
     ...(layout[ENDPOINTS] !== undefined && { endpoints: layout[ENDPOINTS] }),
     ...(layout[SERVICES] !== undefined && { services: layout[SERVICES] }),
     ...(layout[CONTRACTS] !== undefined && { contracts: layout[CONTRACTS] }),
-    ...(layout[ERRORS] !== undefined && { errors: layout[ERRORS] }),
+    ...(layout[EXCEPTIONS] !== undefined && { exceptions: layout[EXCEPTIONS] }),
     ...(layout[TYPES] !== undefined && { types: layout[TYPES] }),
     outDir: relOut,
     presets,
@@ -217,6 +234,8 @@ const FILE_SAFE = /^[A-Za-z0-9_-]+$/;
  *   count, because a file system may ignore it.
  * - An endpoint that requires a caller, with `withAuth` or with scopes,
  *   requires `security` in the config.
+ * - Each scope of an endpoint is among the `scopes` of the config, when the
+ *   config lists them.
  *
  * @param found - What the scan found under `endpoints/`, with the endpoints of
  * the presets.
@@ -284,6 +303,17 @@ export const validateSource = (
           ? `${where}: the endpoint has scopes, but the config sets no \`security\` scheme`
           : `${where}: the endpoint requires a caller, but the config sets no \`security\` scheme`,
       );
+    }
+
+    if (config.scopes !== undefined) {
+      const unknown = definition.scopes.filter(
+        (scope) => !config.scopes?.includes(scope),
+      );
+      if (unknown.length > 0) {
+        issues.push(
+          `${where}: the endpoint asks for ${unknown.map((scope) => `"${scope}"`).join(", ")}, but the \`scopes\` of the config ${unknown.length > 1 ? "do not list them" : "does not list it"}`,
+        );
+      }
     }
 
     identified.push({ ...endpoint, id });

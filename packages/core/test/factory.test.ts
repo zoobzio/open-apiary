@@ -2,11 +2,11 @@ import type { AnyEndpoint, Bundle, BundleEntry } from "@open-apiary/schema";
 import type { User } from "./fixture";
 
 import {
-  ConflictError,
+  ConflictException,
   DEFINITION,
-  ForbiddenError,
-  TooManyRequestsError,
-  UnauthorizedError,
+  ForbiddenException,
+  TooManyRequestsException,
+  UnauthorizedException,
   apiary as define,
   operationId,
 } from "@open-apiary/schema";
@@ -18,7 +18,7 @@ import {
   InvalidHeadersError,
   InvalidOutputError,
   InvalidRouteModuleError,
-  UndeclaredError,
+  UndeclaredExceptionError,
   UnknownEndpointError,
 } from "../src/error";
 import { makeApiary } from "../src/factory";
@@ -189,12 +189,12 @@ describe("invoke", () => {
     expectTypeOf(result.body).toEqualTypeOf<z.output<typeof User>>();
   });
 
-  it("throws the errors of the call", async () => {
+  it("throws the exceptions of the call", async () => {
     const apiary = makeApiary(bundle);
     const error = await rejection(
       apiary.invoke("getUsersById", { path: { id: "42" } }, anonymous),
     );
-    expect(error).toBeInstanceOf(ForbiddenError);
+    expect(error).toBeInstanceOf(ForbiddenException);
   });
 
   it("decides the scopes with the `authorize` of the service", async () => {
@@ -224,7 +224,7 @@ describe("respond", () => {
     });
   });
 
-  it("answers with the problem of an error that the endpoint declares", async () => {
+  it("answers with the problem of an exception that the endpoint declares", async () => {
     const apiary = makeApiary(bundle);
     expect(
       await apiary.respond("getUsersById", { path: { id: "missing" } }, caller),
@@ -309,7 +309,7 @@ describe("respond", () => {
     });
   });
 
-  it("calls no `onError` for an error that the endpoint may answer with", async () => {
+  it("calls no `onError` for an exception that the endpoint may answer with", async () => {
     const onError = vi.fn();
     const apiary = makeApiary(bundle, { onError });
     await apiary.respond("getUsersById", { path: { id: "missing" } }, caller);
@@ -342,7 +342,7 @@ describe("respond, for an error that the endpoint does not declare", () => {
     return { apiary, onError };
   };
 
-  it("answers with a 500 that says nothing of an error that is no ApiaryError", async () => {
+  it("answers with a 500 that says nothing of an error that is no ApiaryException", async () => {
     const boom = new Error("boom");
     const { apiary, onError } = over(
       define.GET("/it", {}, z.string()).handle(() => {
@@ -356,39 +356,39 @@ describe("respond, for an error that the endpoint does not declare", () => {
     });
   });
 
-  it("answers with a 500 for an ApiaryError that the endpoint does not declare", async () => {
+  it("answers with a 500 for an ApiaryException that the endpoint does not declare", async () => {
     const { apiary, onError } = over(
       define.GET("/it", {}, z.string()).handle(() => {
-        throw new ConflictError("taken");
+        throw new ConflictException("taken");
       }),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
-    const reported = onError.mock.calls[0]?.[0] as UndeclaredError;
-    expect(reported).toBeInstanceOf(UndeclaredError);
+    const reported = onError.mock.calls[0]?.[0] as UndeclaredExceptionError;
+    expect(reported).toBeInstanceOf(UndeclaredExceptionError);
     expect(reported.id).toBe("getIt");
-    expect(reported.cause).toBeInstanceOf(ConflictError);
+    expect(reported.cause).toBeInstanceOf(ConflictException);
     expect(reported.message).toContain('"conflict" (409)');
-    expect(reported.message).toContain(".withErrors()");
+    expect(reported.message).toContain(".withExceptions()");
   });
 
   it("answers with a 500 for a forbidden that an endpoint with no scopes throws", async () => {
     const { apiary, onError } = over(
       define.GET("/it", {}, z.string()).handle(() => {
-        throw new ForbiddenError({}, "not yours");
+        throw new ForbiddenException({}, "not yours");
       }),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
-    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UndeclaredError);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UndeclaredExceptionError);
   });
 
-  it("answers with the error when the endpoint declares it", async () => {
+  it("answers with the exception when the endpoint declares it", async () => {
     const { apiary, onError } = over(
       define
         .GET("/it", {}, z.string())
         .handle(() => {
-          throw new ForbiddenError({}, "not yours");
+          throw new ForbiddenException({}, "not yours");
         })
-        .withErrors(ForbiddenError),
+        .withExceptions(ForbiddenException),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toMatchObject({
       status: 403,
@@ -397,14 +397,17 @@ describe("respond, for an error that the endpoint does not declare", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it("sends the headers that the class of the error declares", async () => {
+  it("sends the headers that the class of the exception declares", async () => {
     const { apiary } = over(
       define
         .GET("/it", {}, z.string())
         .handle(() => {
-          throw new TooManyRequestsError({ "retry-after": "30" }, "slow down");
+          throw new TooManyRequestsException(
+            { "retry-after": "30" },
+            "slow down",
+          );
         })
-        .withErrors(TooManyRequestsError),
+        .withExceptions(TooManyRequestsException),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toEqual({
       status: 429,
@@ -427,9 +430,9 @@ describe("respond, for an error that the endpoint does not declare", () => {
       const endpoint = define
         .GET("/it", {}, z.string())
         .handle(() => {
-          throw new UnauthorizedError(headers, "expired");
+          throw new UnauthorizedException(headers, "expired");
         })
-        .withErrors(UnauthorizedError);
+        .withExceptions(UnauthorizedException);
       const apiary = makeApiary<Bundle>(
         { endpoints: { getIt: { ...entryOf(endpoint), id: "getIt" } } },
         { challenge: "Bearer" },
@@ -442,34 +445,34 @@ describe("respond, for an error that the endpoint does not declare", () => {
     ).toMatchObject({ "www-authenticate": 'Bearer error="invalid_token"' });
   });
 
-  it("answers with a 500 for headers that the class of the error rejects", async () => {
+  it("answers with a 500 for headers that the class of the exception rejects", async () => {
     const { apiary, onError } = over(
       define
         .GET("/it", {}, z.string())
         .handle(() => {
-          throw new TooManyRequestsError({ "retry-after": 30 as never });
+          throw new TooManyRequestsException({ "retry-after": 30 as never });
         })
-        .withErrors(TooManyRequestsError),
+        .withExceptions(TooManyRequestsException),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(InvalidHeadersError);
   });
 
-  it("answers with a 500 for extensions that the class of the error rejects", async () => {
+  it("answers with a 500 for extensions that the class of the exception rejects", async () => {
     const { apiary, onError } = over(
       define
         .GET("/it", {}, z.string())
         .handle(() => {
           throw new UserNotFound({ id: 42 as never });
         })
-        .withErrors(UserNotFound),
+        .withExceptions(UserNotFound),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(InvalidExtensionsError);
   });
 
-  it("answers with what the declared class says, for an error of another class with its code", async () => {
-    class Twin extends define.error("user_not_found", 410, {
+  it("answers with what the declared class says, for an exception of another class with its code", async () => {
+    class Twin extends define.exception("user_not_found", 410, {
       title: "Elsewhere",
       extensions: z.object({ id: z.string(), extra: z.string() }),
     }) {}
@@ -479,7 +482,7 @@ describe("respond, for an error that the endpoint does not declare", () => {
         .handle(() => {
           throw new Twin({ id: "42", extra: "dropped" }, "moved");
         })
-        .withErrors(UserNotFound),
+        .withExceptions(UserNotFound),
     );
     expect(await apiary.respond("getIt", {}, anonymous)).toEqual({
       status: 404,

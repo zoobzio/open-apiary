@@ -26,7 +26,7 @@ export interface OpenApiConfig {
  *   endpoints/   the endpoints, as the default or the named exports of a file
  *   services/    one service class in each file, as its default export
  *   contracts/   the contracts of the services, as named exports
- *   errors/      the error classes of the API, as named exports
+ *   exceptions/  the exception classes of the API, as named exports
  *   types/       the interfaces of the contracts, and any other type
  * ```
  *
@@ -50,7 +50,7 @@ export interface KitConfig {
    * The build lays the presets down in the order of the list, and the
    * source over them. A later layer replaces an endpoint of an earlier one
    * with the same operation id, or the same method and route, and a service
-   * of an earlier one for the same contract. The contracts, the errors, and
+   * of an earlier one for the same contract. The contracts, the exceptions, and
    * the types of every layer are exports of the output.
    *
    * The package of each preset is a dependency, or a peer dependency, of the
@@ -78,6 +78,16 @@ export interface KitConfig {
    * the scopes of the endpoint, in the `security` of its operation.
    */
   security?: string;
+
+  /**
+   * The scopes of the API: every scope that an endpoint may ask for. With
+   * the list, the build fails for an endpoint, of the source or of a
+   * preset, that asks for a scope outside it. Without it, an endpoint asks
+   * for any scope. The list comes from where the server takes its scopes,
+   * such as the `scopes_supported` of the OAuth 2.0 Protected Resource
+   * Metadata of the API (RFC 9728).
+   */
+  scopes?: readonly string[];
 }
 
 /**
@@ -138,12 +148,12 @@ export interface FoundContracts {
   keys: string[];
 }
 
-/** What the scan found under `errors/`. */
-export interface FoundErrors {
+/** What the scan found under `exceptions/`. */
+export interface FoundExceptions {
   /** The absolute path of every file, in path order. */
   files: string[];
 
-  /** The code of every error class that the files export, in code order. */
+  /** The code of every exception class that the files export, in code order. */
   codes: string[];
 }
 
@@ -179,8 +189,8 @@ export interface Kit {
   /** The absolute path of every file under `contracts/`, in path order. */
   contracts?: string[];
 
-  /** The absolute path of every file under `errors/`, in path order. */
-  errors?: string[];
+  /** The absolute path of every file under `exceptions/`, in path order. */
+  exceptions?: string[];
 
   /** The absolute path of every file under `types/`, in path order. */
   types?: string[];
@@ -203,8 +213,8 @@ export interface Kit {
   declares?: string[];
 
   /**
-   * The code of each error class of the build, in code order: those of the
-   * presets and those of the source. Present when the build has an errors
+   * The code of each exception class of the build, in code order: those of the
+   * presets and those of the source. Present when the build has an exceptions
    * module.
    */
   raises?: string[];

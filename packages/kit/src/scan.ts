@@ -1,4 +1,9 @@
-import type { Found, FoundContracts, FoundErrors, FoundService } from "./types";
+import type {
+  Found,
+  FoundContracts,
+  FoundExceptions,
+  FoundService,
+} from "./types";
 
 import { readdir } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
@@ -6,7 +11,7 @@ import { extname, join, relative } from "node:path";
 import {
   isContract,
   isEndpoint,
-  isErrorClass,
+  isExceptionClass,
   isService,
   DEFINITION,
 } from "@open-apiary/schema";
@@ -14,7 +19,7 @@ import { createJiti } from "jiti";
 
 import { EXTENSIONS } from "./constant";
 import { InvalidSourceError } from "./error";
-import { checkError } from "./openapi";
+import { checkException } from "./openapi";
 import { record } from "./util";
 
 /** A file name of a test: `users.test.ts`, `users.spec.mjs`. */
@@ -235,23 +240,23 @@ export const scanContracts = async (
 };
 
 /**
- * Imports every file under the errors directory and reads the error
- * classes that each one exports: what `apiary.error` makes, or a subclass
+ * Imports every file under the exceptions directory and reads the exception
+ * classes that each one exports: what `apiary.exception` makes, or a subclass
  * of it. The build exports every export of every file from one module, so
  * a name is exported once. Each class is checked here, whether an endpoint
  * declares it or not.
  *
- * @param dir - The absolute errors directory.
+ * @param dir - The absolute exceptions directory.
  * @param root - The absolute project root. Issues name files relative to it.
- * @throws InvalidSourceError when a file exports no error class, exports
- * one by default, shares the name of an export or the code of an error
+ * @throws InvalidSourceError when a file exports no exception class, exports
+ * one by default, shares the name of an export or the code of an exception
  * with another file, or exports a class that breaks a rule of
- * `apiary.error`.
+ * `apiary.exception`.
  */
-export const scanErrors = async (
+export const scanExceptions = async (
   dir: string,
   root: string = dir,
-): Promise<FoundErrors> => {
+): Promise<FoundExceptions> => {
   const jiti = importer();
   const files = await walk(dir);
   const names = new Map<string, string>();
@@ -263,9 +268,9 @@ export const scanErrors = async (
     let count = 0;
     for (const [name, value] of Object.entries(record(module) ? module : {})) {
       if (name === "default") {
-        if (isErrorClass(value)) {
+        if (isExceptionClass(value)) {
           issues.push(
-            `${where}: the error "${value.code}" is the default export — export it by name, since an endpoint imports it by name`,
+            `${where}: the exception "${value.code}" is the default export — export it by name, since an endpoint imports it by name`,
           );
         }
         continue;
@@ -276,12 +281,12 @@ export const scanErrors = async (
       } else {
         names.set(name, where);
       }
-      if (!isErrorClass(value)) {
+      if (!isExceptionClass(value)) {
         continue;
       }
       count += 1;
       try {
-        checkError(value);
+        checkException(value);
       } catch (error) {
         issues.push(`${where}: ${(error as Error).message}`);
         continue;
@@ -289,7 +294,7 @@ export const scanErrors = async (
       const holder = codes.get(value.code);
       if (holder !== undefined) {
         issues.push(
-          `${where}: the error code "${value.code}" is also used in ${holder}`,
+          `${where}: the exception code "${value.code}" is also used in ${holder}`,
         );
       } else {
         codes.set(value.code, where);
@@ -297,7 +302,7 @@ export const scanErrors = async (
     }
     if (count === 0) {
       issues.push(
-        `${where}: the file exports no error — export a class that extends \`apiary.error()\` by name, or start the name of a helper with "_"`,
+        `${where}: the file exports no exception — export a class that extends \`apiary.exception()\` by name, or start the name of a helper with "_"`,
       );
     }
   }

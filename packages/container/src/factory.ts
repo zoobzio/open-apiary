@@ -4,18 +4,18 @@ import { ContainerService } from "./container";
 
 /**
  * Makes a container. A server registers one class for each contract, and
- * opens one scope for each unit of work. The container builds nothing at
- * `register`: a singleton is built at its first resolve, and a scoped
- * service at its first resolve in each scope.
+ * opens one lifetime for each unit of work. The container builds nothing at
+ * `register`: a singleton is built at its first resolve, and a perLifetime
+ * service at its first resolve in each lifetime.
  *
  * ```ts
  * const container = makeContainer<Context>()
  *   .register(Users, MemoryUsers)
  *   .register(Audit, RequestAudit);
  *
- * const scope = container.scope({ caller, endpoint });
- * const users = scope.context.resolve(Users);
- * await scope.dispose();
+ * const lifetime = container.lifetime({ caller, endpoint });
+ * const users = lifetime.context.resolve(Users);
+ * await lifetime.dispose();
  * ```
  *
  * @returns The container.

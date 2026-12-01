@@ -1,8 +1,8 @@
 import {
-  ApiaryError,
-  ForbiddenError,
-  InvalidInputError,
-  UnauthorizedError,
+  ApiaryException,
+  ForbiddenException,
+  InvalidInputException,
+  UnauthorizedException,
   apiary,
 } from "@open-apiary/schema";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
@@ -126,9 +126,9 @@ describe("invoke callers", () => {
 
   it("refuses a request with no caller on an endpoint that requires one, with a 401", async () => {
     const error = await rejection(invoke(me, {}, undefined));
-    expect(error).toBeInstanceOf(UnauthorizedError);
-    expect((error as UnauthorizedError).status).toBe(401);
-    expect((error as UnauthorizedError).detail).toBe(
+    expect(error).toBeInstanceOf(UnauthorizedException);
+    expect((error as UnauthorizedException).status).toBe(401);
+    expect((error as UnauthorizedException).detail).toBe(
       "the request has no caller",
     );
   });
@@ -143,14 +143,14 @@ describe("invoke callers", () => {
     const authorize = vi.fn(() => true);
     await expect(
       invoke(getUser, { path: { id: "42" } }, undefined, { authorize }),
-    ).rejects.toThrow(UnauthorizedError);
+    ).rejects.toThrow(UnauthorizedException);
     // The function decides for a caller, and a request with none has none.
     expect(authorize).not.toHaveBeenCalled();
   });
 
   it("checks the caller before it parses the input", async () => {
     await expect(invoke(getUser, { path: {} }, undefined)).rejects.toThrow(
-      UnauthorizedError,
+      UnauthorizedException,
     );
   });
 
@@ -165,13 +165,13 @@ describe("invoke scopes", () => {
     const error = await rejection(
       invoke(getUser, { path: { id: "42" } }, anonymous),
     );
-    expect(error).toBeInstanceOf(ForbiddenError);
-    expect((error as ForbiddenError).status).toBe(403);
-    expect((error as ForbiddenError).code).toBe("forbidden");
-    expect((error as ForbiddenError).extensions).toEqual({
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as ForbiddenException).status).toBe(403);
+    expect((error as ForbiddenException).code).toBe("forbidden");
+    expect((error as ForbiddenException).extensions).toEqual({
       scopes: ["users:read"],
     });
-    expect((error as ForbiddenError).detail).toBe(
+    expect((error as ForbiddenException).detail).toBe(
       "the caller lacks a scope of: users:read",
     );
   });
@@ -179,12 +179,12 @@ describe("invoke scopes", () => {
   it("requires every scope of the endpoint", async () => {
     await expect(
       invoke(createUser, { body: { name: "Ada" } }, caller),
-    ).rejects.toThrow(ForbiddenError);
+    ).rejects.toThrow(ForbiddenException);
   });
 
   it("checks the scopes before it parses the input", async () => {
     await expect(invoke(getUser, { path: {} }, anonymous)).rejects.toThrow(
-      ForbiddenError,
+      ForbiddenException,
     );
   });
 
@@ -195,7 +195,7 @@ describe("invoke scopes", () => {
       .handle(handler)
       .withScopes("x");
     await expect(invoke(guarded, {}, anonymous)).rejects.toThrow(
-      ForbiddenError,
+      ForbiddenException,
     );
     expect(handler).not.toHaveBeenCalled();
   });
@@ -214,7 +214,7 @@ describe("invoke scopes", () => {
       invoke(getUser, { path: { id: "42" } }, caller, {
         authorize: () => false,
       }),
-    ).rejects.toThrow(ForbiddenError);
+    ).rejects.toThrow(ForbiddenException);
   });
 
   it("does not ask the authorize function for an endpoint with no scopes", async () => {
@@ -227,8 +227,8 @@ describe("invoke scopes", () => {
 describe("invoke failures", () => {
   it("rejects an invalid input with a 400 and the issues", async () => {
     const error = await rejection(invoke(getUser, { path: {} }, caller));
-    expect(error).toBeInstanceOf(InvalidInputError);
-    const invalid = error as InvalidInputError;
+    expect(error).toBeInstanceOf(InvalidInputException);
+    const invalid = error as InvalidInputException;
     expect(invalid.status).toBe(400);
     expect(invalid.code).toBe("invalid_input");
     expect(invalid.extensions.errors).toEqual([
@@ -245,7 +245,7 @@ describe("invoke failures", () => {
         { scopes: ["users:read", "users:write"] },
       ),
     );
-    const errors = (error as InvalidInputError).extensions.errors as {
+    const errors = (error as InvalidInputException).extensions.errors as {
       in: string;
       pointer: string;
     }[];
@@ -259,19 +259,19 @@ describe("invoke failures", () => {
       .GET("/strict", { headers: z.object({ "x-trace": z.string() }) }, User)
       .handle(() => ({ id: "1", name: "Ada" }));
     const error = await rejection(invoke(strict, {}, anonymous));
-    expect((error as InvalidInputError).extensions.errors).toEqual([
+    expect((error as InvalidInputException).extensions.errors).toEqual([
       { in: "header", pointer: "#/x-trace", detail: expect.any(String) },
     ]);
   });
 
-  it("rejects an invalid output with an error that is no ApiaryError", async () => {
+  it("rejects an invalid output with an error that is no ApiaryException", async () => {
     const broken = apiary
       .GET("/broken", {}, User)
       .handle(() => ({ id: 1 }) as never);
     const error = await rejection(invoke(broken, {}, anonymous));
     expect(error).toBeInstanceOf(InvalidOutputError);
     const invalid = error as InvalidOutputError;
-    expect(invalid).not.toBeInstanceOf(ApiaryError);
+    expect(invalid).not.toBeInstanceOf(ApiaryException);
     expect(invalid.issues).toEqual([
       { pointer: "#/id", detail: expect.any(String) },
       { pointer: "#/name", detail: expect.any(String) },
@@ -286,14 +286,14 @@ describe("invoke failures", () => {
     expect((error as UnhandledEndpointError).id).toBe("getBare");
   });
 
-  it("lets an ApiaryError of the handler through as it is", async () => {
+  it("lets an ApiaryException of the handler through as it is", async () => {
     const error = await rejection(
       invoke(getUser, { path: { id: "missing" } }, caller),
     );
-    expect(error).toBeInstanceOf(ApiaryError);
-    expect((error as ApiaryError).status).toBe(404);
-    expect((error as ApiaryError).code).toBe("user_not_found");
-    expect((error as ApiaryError).extensions).toEqual({ id: "missing" });
+    expect(error).toBeInstanceOf(ApiaryException);
+    expect((error as ApiaryException).status).toBe(404);
+    expect((error as ApiaryException).code).toBe("user_not_found");
+    expect((error as ApiaryException).extensions).toEqual({ id: "missing" });
   });
 
   it("lets any other error of the handler through as it is", async () => {
@@ -318,7 +318,7 @@ describe("parseInput", () => {
     const input = parseInput({ body: z.string().optional() }, {});
     expect(input).toEqual({ body: undefined });
     expect(() => parseInput({ body: z.string() }, {})).toThrow(
-      InvalidInputError,
+      InvalidInputException,
     );
   });
 });

@@ -321,7 +321,7 @@ describe("a call", () => {
     expect(await res.json()).toEqual({ id: FOUND, name: "Ada" });
   });
 
-  it("sends the problem of an error that the endpoint declares", async () => {
+  it("sends the problem of an exception that the endpoint declares", async () => {
     const res = await send(`/api/users/${MISSING}`, {
       headers: { "x-scopes": "users:read" },
     });

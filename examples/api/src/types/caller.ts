@@ -8,6 +8,16 @@ declare module "open-apiary" {
   interface Caller {
     readonly subject: string;
   }
+
+  /**
+   * The scopes of the API. `withScopes` takes these and no other, so a
+   * scope with a typo fails to compile. The `scopes` of `apiary.config.ts`
+   * lists the same names for the build, which checks the endpoints of the
+   * presets too.
+   */
+  interface Vocabulary {
+    scope: "users:read" | "users:write" | "audit:read";
+  }
 }
 
 export {};

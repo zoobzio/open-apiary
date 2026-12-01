@@ -24,7 +24,7 @@ src/
   endpoints/          the endpoints, as the default or the named exports of a file
   services/           one service class in each file, as its default export
   contracts/          the contracts of the services, as named exports
-  errors/             the error classes of the API, as named exports
+  exceptions/         the exception classes of the API, as named exports
   types/              the interfaces of the contracts
 ```
 
@@ -70,7 +70,7 @@ export default class MemoryUsers implements Users {
 }
 ```
 
-A class is a singleton. With `static readonly scoped = true`, each call
+A class is a singleton. With `static readonly perLifetime = true`, each call
 builds its own, from the context of the call.
 
 The build fails for a file under `endpoints/` that exports no endpoint, and
@@ -108,7 +108,7 @@ The build writes:
   _chunks/*.mjs      the code that two or more routes share
   index.mjs          the bundle: the data of the manifest, and a lazy import of each route
   contracts.mjs      every contract of the API
-  errors.mjs         every error class of the API
+  exceptions.mjs     every exception class of the API
   services.mjs       the service classes of the API
   types.d.mts        every type under types/
   openapi.json       the OpenAPI document
@@ -266,18 +266,41 @@ declare module "open-apiary" {
 export {};
 ```
 
-## Errors
-
-An endpoint answers with the errors that it declares, and with no other. An
-error is a class with a code and a status. `open-apiary` has one for each
-common status, and `apiary.error` makes one of your own, in a file under
-`errors/`:
+An API declares its scopes in the same file, and `withScopes` then takes
+no other, so a scope with a typo fails to compile:
 
 ```ts
-import { apiary, BadGatewayError } from "open-apiary";
+declare module "open-apiary" {
+  interface Vocabulary {
+    scope: "users:read" | "users:write";
+  }
+}
+```
+
+The `scopes` of `apiary.config.ts` lists the same names for the build,
+which fails for an endpoint that asks for a scope outside the list. It
+checks the endpoints of the presets too, which the declaration does not
+reach:
+
+```ts
+export default defineConfig({
+  security: "bearer",
+  scopes: ["users:read", "users:write"],
+});
+```
+
+## Exceptions
+
+An endpoint answers with the exceptions that it declares, and with no other. An
+exception is a class with a code and a status. `open-apiary` has one for each
+common status, and `apiary.exception` makes one of your own, in a file under
+`exceptions/`:
+
+```ts
+import { apiary, BadGatewayException } from "open-apiary";
 import { z } from "zod";
 
-export class UserNotFound extends apiary.error("user_not_found", 404, {
+export class UserNotFound extends apiary.exception("user_not_found", 404, {
   extensions: z.object({ id: z.uuid() }),
 }) {}
 
@@ -290,10 +313,10 @@ export default apiary
     }
     return user;
   })
-  .withErrors(UserNotFound, BadGatewayError);
+  .withExceptions(UserNotFound, BadGatewayException);
 ```
 
-A handler, or a service under it, throws the error. The response is a
+A handler, or a service under it, throws the exception. The response is a
 problem details object, as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 defines it, with the media type `application/problem+json`:
 
@@ -309,15 +332,15 @@ defines it, with the media type `application/problem+json`:
 ```
 
 An error that the endpoint does not declare is a 500 that says nothing of
-the cause, whether it is an error of another endpoint or any other throw.
+the cause, whether it is an exception of another endpoint or any other throw.
 The service hands it to the `onError` of `makeApiary`, which writes it to
-the log of the API unless a server sets its own. With no `withErrors`, an endpoint with a validator may
-answer with the 400 of `InvalidInputError`, one that requires a caller with
-the 401 of `UnauthorizedError`, and one with scopes with the 403 of
-`ForbiddenError`.
+the log of the API unless a server sets its own. With no `withExceptions`, an endpoint with a validator may
+answer with the 400 of `InvalidInputException`, one that requires a caller with
+the 401 of `UnauthorizedException`, and one with scopes with the 403 of
+`ForbiddenException`.
 
 The OpenAPI document lists each of these under the `responses` of the
-operation, and the 500 of every operation, with one schema for each error
+operation, and the 500 of every operation, with one schema for each exception
 under `components.schemas`.
 
 ## Workspace

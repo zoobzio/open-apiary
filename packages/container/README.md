@@ -3,7 +3,7 @@
 The service container. A contract names a service, a class fills it, and a
 handler resolves it. The package knows nothing of
 endpoints or HTTP: [`@open-apiary/core`](../core) holds one container in each
-`Apiary` service and opens one scope for each call. The public
+`Apiary` service and opens one lifetime for each call. The public
 [`open-apiary`](../open-apiary) package re-exports it.
 
 ## A contract
@@ -29,7 +29,7 @@ package that loads twice still shares it.
 ## A service
 
 A service is a class that satisfies the interface of its contract. The
-static `scoped` is the switch of its lifetime. In an API, a class is the
+static `perLifetime` is the switch of how long it lives. In an API, a class is the
 default export of a file under `services/`, and its static `contract` names
 the contract that it fills, so the build provides it and no code registers
 it.
@@ -44,22 +44,22 @@ class MemoryUsers implements Users {
   find(id: string) { … }
 }
 
-/** Scoped: built once for each call, from the context of the call. */
+/** Per lifetime: built once for each call, from the context of the call. */
 class RequestAudit implements Audit {
   static readonly contract = AuditContract;
-  static readonly scoped = true;
+  static readonly perLifetime = true;
   constructor(ctx: Context) { … }
   async dispose() { … }
 }
 ```
 
-| `scoped`          | Built                              | The constructor takes                                    | `dispose` runs      |
+| `perLifetime`     | Built                              | The constructor takes                                    | `dispose` runs      |
 | ----------------- | ---------------------------------- | -------------------------------------------------------- | ------------------- |
 | absent or `false` | Once, at the first resolve         | A resolver of singletons                                 | At `apiary.dispose` |
 | `true`            | Once in each call that resolves it | The context of the call: `caller`, `endpoint`, `resolve` | After the handler   |
 
 A constructor is synchronous. A service that needs another resolves it from
-the argument of its constructor. A singleton cannot resolve a scoped
+the argument of its constructor. A singleton cannot resolve a perLifetime
 service: it would hold the service of one request for every later one.
 
 `dispose` is optional, and `Disposal` is the interface of a class with
@@ -93,10 +93,10 @@ later `provide` replaces an earlier one, and a `register` replaces both.
 | `UnregisteredServiceError` | `resolve` finds no class under the contract.             |
 | `DuplicateServiceError`    | `register` finds a registered class, or a built service. |
 | `CircularServiceError`     | A service needs itself to be built. `path` is the cycle. |
-| `CaptiveServiceError`      | A singleton resolves a scoped service.                   |
+| `CaptiveServiceError`      | A singleton resolves a per-lifetime service.             |
 | `DisposedError`            | `resolve` or `register` runs after a dispose.            |
 
-None is an `ApiaryError`, so `respond` answers each one with a 500 and
+None is an `ApiaryException`, so `respond` answers each one with a 500 and
 hands it to `onError`.
 
 ## The container alone
@@ -106,23 +106,23 @@ import { contract, makeContainer } from "@open-apiary/container";
 
 const container = makeContainer<Ctx>().register(UsersContract, MemoryUsers);
 
-const scope = container.scope({ name: "job-1" });
-scope.context.resolve(UsersContract);
-await scope.dispose();
+const lifetime = container.lifetime({ name: "job-1" });
+lifetime.context.resolve(UsersContract);
+await lifetime.dispose();
 await container.dispose();
 ```
 
-`makeContainer<C>()` takes the type of the context of a scope. `scope(base)`
-takes the context less its `resolve`, and the scope adds it.
+`makeContainer<C>()` takes the type of the context of a lifetime. `lifetime(base)`
+takes the context less its `resolve`, and the lifetime adds it.
 
 ## Source
 
-| File           | Holds                                                                     |
-| -------------- | ------------------------------------------------------------------------- |
-| `factory.ts`   | `makeContainer`, which builds a `ContainerService`.                       |
-| `container.ts` | `ContainerService`: the registry, the singletons, and their disposal.     |
-| `scope.ts`     | `ScopeService`: the scoped services of one unit of work, and its context. |
-| `utils.ts`     | The plain functions under them: `disposable`, `release`, `build`.         |
-| `contract.ts`  | `contract`.                                                               |
-| `error.ts`     | The errors.                                                               |
-| `types.ts`     | The interfaces.                                                           |
+| File           | Holds                                                                              |
+| -------------- | ---------------------------------------------------------------------------------- |
+| `factory.ts`   | `makeContainer`, which builds a `ContainerService`.                                |
+| `container.ts` | `ContainerService`: the registry, the singletons, and their disposal.              |
+| `lifetime.ts`  | `LifetimeService`: the per-lifetime services of one unit of work, and its context. |
+| `utils.ts`     | The plain functions under them: `disposable`, `release`, `build`.                  |
+| `contract.ts`  | `contract`.                                                                        |
+| `error.ts`     | The errors.                                                                        |
+| `types.ts`     | The interfaces.                                                                    |

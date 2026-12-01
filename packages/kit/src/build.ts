@@ -2,7 +2,7 @@ import type {
   BuildOptions,
   Found,
   FoundContracts,
-  FoundErrors,
+  FoundExceptions,
   FoundService,
   GenerateOptions,
   Kit,
@@ -21,8 +21,8 @@ import {
   contractsPath,
   entry,
   entryPath,
-  errors as errorsModule,
-  errorsPath,
+  exceptions as exceptionsModule,
+  exceptionsPath,
   manifest,
   named,
   routeFile,
@@ -35,7 +35,13 @@ import { loadConfig } from "./load";
 import { checkExports } from "./package";
 import { derive } from "./openapi";
 import { compose, loadPreset, readPresets, stub } from "./preset";
-import { scan, scanContracts, scanErrors, scanServices, walk } from "./scan";
+import {
+  scan,
+  scanContracts,
+  scanExceptions,
+  scanServices,
+  walk,
+} from "./scan";
 import { json, record } from "./util";
 import { validateConfig, validateSource } from "./validate";
 
@@ -73,7 +79,7 @@ const identity = async (
  *
  * The scan follows the layout of the source directory: the endpoints that
  * each file under `endpoints/` exports, a service class in each file under `services/`,
- * the contracts under `contracts/`, the error classes under `errors/`, and
+ * the contracts under `contracts/`, the exception classes under `exceptions/`, and
  * the types under `types/`.
  *
  * @param config - The kit config.
@@ -115,15 +121,15 @@ export const generate = async (
     paths.contracts === undefined
       ? { files: [], keys: [] }
       : await scanContracts(paths.contracts, root);
-  const errors: FoundErrors =
-    paths.errors === undefined
+  const exceptions: FoundExceptions =
+    paths.exceptions === undefined
       ? { files: [], codes: [] }
-      : await scanErrors(paths.errors, root);
+      : await scanExceptions(paths.exceptions, root);
   const types = paths.types === undefined ? [] : await walk(paths.types);
 
   /** The keys of the presets and of the source, with no key twice, in order. */
   const keysOf = (
-    kind: "services" | "contracts" | "errors",
+    kind: "services" | "contracts" | "exceptions",
     own: string[],
   ): string[] =>
     [
@@ -134,7 +140,7 @@ export const generate = async (
     ].sort();
   /** Whether the source or a preset has a module of the kind. */
   const has = (
-    kind: "services" | "contracts" | "errors" | "types",
+    kind: "services" | "contracts" | "exceptions" | "types",
     own: unknown[],
   ) =>
     own.length > 0 ||
@@ -148,7 +154,7 @@ export const generate = async (
     files: found.files,
     ...(services.length > 0 && { services }),
     ...(contracts.files.length > 0 && { contracts: contracts.files }),
-    ...(errors.files.length > 0 && { errors: errors.files }),
+    ...(exceptions.files.length > 0 && { exceptions: exceptions.files }),
     ...(types.length > 0 && { types }),
     ...(presets.length > 0 && { presets }),
     ...(has("services", services) && {
@@ -160,8 +166,8 @@ export const generate = async (
     ...(has("contracts", contracts.files) && {
       declares: keysOf("contracts", contracts.keys),
     }),
-    ...(has("errors", errors.files) && {
-      raises: keysOf("errors", errors.codes),
+    ...(has("exceptions", exceptions.files) && {
+      raises: keysOf("exceptions", exceptions.codes),
     }),
     ...(has("types", types) && { typed: true }),
   };
@@ -232,9 +238,9 @@ export const build = async (options: BuildOptions = {}): Promise<Output> => {
   if (contracts !== undefined) {
     await write(join(root, contractsPath()), contracts);
   }
-  const errors = errorsModule(kit);
-  if (errors !== undefined) {
-    await write(join(root, errorsPath()), errors);
+  const exceptions = exceptionsModule(kit);
+  if (exceptions !== undefined) {
+    await write(join(root, exceptionsPath()), exceptions);
   }
   const types = typesModule(kit);
   if (types !== undefined) {

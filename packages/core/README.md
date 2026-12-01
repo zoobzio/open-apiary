@@ -48,25 +48,25 @@ caller, calls `respond`, and sends the status, the headers, and the body.
 `respond` answers as HTTP does, and throws for nothing but an id that the
 bundle lacks:
 
-- An error that the endpoint may answer with is its status and its problem
+- An exception that the endpoint may answer with is its status and its problem
   details object, as RFC 9457 defines it, with the header
   `content-type: application/problem+json`. These are the classes of
-  `withErrors`, `InvalidInputError` for an endpoint with a validator,
-  `UnauthorizedError` for one that requires a caller, and `ForbiddenError`
+  `withExceptions`, `InvalidInputException` for an endpoint with a validator,
+  `UnauthorizedException` for one that requires a caller, and `ForbiddenException`
   for one with scopes. A 401 has the `challenge` of the options as its
   `www-authenticate` header, when the options have one. The class that the endpoint declares
   sets the status, the title, and the type, so the answer is what the
   document says. The headers that the class declares go with it, such
   as the `retry-after` of a 429.
 - Any other error is a 500 whose problem says nothing of the cause: an
-  error that is no `ApiaryError`, an `ApiaryError` that the endpoint does
-  not declare, extensions that the class of the error rejects, an output
+  error that is no `ApiaryException`, an `ApiaryException` that the endpoint does
+  not declare, extensions that the class of the exception rejects, an output
   that fails its validator, or a route module that fails to load.
 
 `onError(error, { id, caller })` takes each error of the second kind. An
-undeclared `ApiaryError` comes inside an `UndeclaredError`, and rejected
+undeclared `ApiaryException` comes inside an `UndeclaredExceptionError`, and rejected
 extensions inside an `InvalidExtensionsError`, rejected headers inside an
-`InvalidHeadersError`, each with the error of the
+`InvalidHeadersError`, each with the exception of the
 handler as its `cause`. The default writes the error to the log of the
 API, as an `errors.unhandled` entry. See [The log](#the-log).
 
@@ -80,7 +80,7 @@ const apiary = makeApiary(bundle, {
 
 ```ts
 import getUser from "@acme/api/routes/getUsersById";
-import { invoke, isApiaryError } from "open-apiary";
+import { invoke, isApiaryException } from "open-apiary";
 
 try {
   const { status, body } = await invoke(
@@ -93,7 +93,7 @@ try {
     },
   );
 } catch (error) {
-  if (isApiaryError(error)) {
+  if (isApiaryException(error)) {
     // error.status, error.code, error.detail, error.extensions
   }
 }
@@ -102,25 +102,25 @@ try {
 `invoke` runs these steps:
 
 1. It checks that an endpoint that requires a caller has one: the caller is
-   `undefined` for a request with none. A failure is `UnauthorizedError`,
+   `undefined` for a request with none. A failure is `UnauthorizedException`,
    status 401. Then it checks the scopes of the endpoint against the caller
-   with `authorize`. A failure is `ForbiddenError`, status 403. The default requires every
+   with `authorize`. A failure is `ForbiddenException`, status 403. The default requires every
    scope of the endpoint in the scopes of the caller.
 2. It parses `path`, `query`, `headers`, and `body` with the validators of
    the endpoint. A missing `path`, `query`, or `headers` is an empty object.
-   A failure is `InvalidInputError`, status 400. Its `errors` extension
+   A failure is `InvalidInputException`, status 400. Its `errors` extension
    lists the issues of every part: where the value is (`in`), its JSON
    Pointer (`pointer`), and what is wrong with it (`detail`).
-3. It opens a scope of the container and runs the handler with a context:
+3. It opens a lifetime of the container and runs the handler with a context:
    `caller`, `endpoint`, and `resolve`.
-4. It disposes the scope, and with it each scoped service that the handler
+4. It disposes the lifetime, and with it each per-lifetime service that the handler
    resolved, whether the handler returned or threw.
 5. It parses the value with the output validator. A failure is
-   `InvalidOutputError`, which is no `ApiaryError`: the fault is in the API.
+   `InvalidOutputError`, which is no `ApiaryException`: the fault is in the API.
 
 The result is `{ status, body }`. The body is typed from the output
-validator of the endpoint. `invoke` checks no error against `withErrors`:
-an `ApiaryError` from the handler propagates as it is, and so does any
+validator of the endpoint. `invoke` checks no exception against `withExceptions`:
+an `ApiaryException` from the handler propagates as it is, and so does any
 other error. `respond` is what turns them into answers.
 
 ## Services
@@ -168,8 +168,8 @@ bundle. It is for a test, which sets a fake where the service was:
 const service = makeApiary(bundle).register(UsersContract, FakeUsers);
 ```
 
-A class is a singleton unless it has `static readonly scoped = true`. A
-singleton is built at the first resolve and kept until `dispose()`. A scoped
+A class is a singleton unless it has `static readonly perLifetime = true`. A
+singleton is built at the first resolve and kept until `dispose()`. A per-lifetime
 service is built once for each call that resolves it, takes the context of
 the call in its constructor, and is disposed when the handler ends. A
 service that holds a resource has a `dispose` method. The lifetimes, the
@@ -186,7 +186,7 @@ standard output for each entry, with its `level`, its `time`, its
 A service that extends `Service` has the log as `this.log`:
 
 ```ts
-import { NotFoundError, Service } from "open-apiary";
+import { NotFoundException, Service } from "open-apiary";
 
 export default class MemoryUsers extends Service implements Users {
   static readonly contract = UsersContract;
@@ -195,7 +195,7 @@ export default class MemoryUsers extends Service implements Users {
     const user = this.users.get(id);
     if (user === undefined) {
       this.log.warn("users.missing", { id });
-      throw new NotFoundError(`no user with id ${id}`);
+      throw new NotFoundException(`no user with id ${id}`);
     }
     return user;
   }
@@ -212,7 +212,7 @@ A handler has it on its context, as `ctx.log`:
 ```
 
 `Service` is optional: any class with a static `contract` is a service. A
-scoped service extends `Service<Context>` and reads the call from
+per-lifetime service extends `Service<Context>` and reads the call from
 `this.ctx`. A subclass with a constructor passes the context on with
 `super(ctx)`.
 
@@ -221,7 +221,7 @@ with `protected override readonly level = "debug"`.
 
 An API replaces the log as it fills any contract: a class under
 `services/` whose static `contract` is `LogContract`. The log is a
-singleton, so that a singleton can hold it: a scoped class under the
+singleton, so that a singleton can hold it: a per-lifetime class under the
 contract is a `CaptiveServiceError`.
 
 `invoke` on one endpoint takes the container as an option:

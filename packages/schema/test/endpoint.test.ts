@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { DEFAULT_STATUS, DEFINITION } from "../src/constant";
 import { apiary, isContract, isEndpoint, isService } from "../src/endpoint";
-import { requiresCaller } from "../src/error";
+import { requiresCaller } from "../src/exception";
 import { Id, NotFound, User } from "./fixture";
 
 describe("definition functions", () => {
@@ -32,7 +32,7 @@ describe("definition functions", () => {
 
   it("starts with empty metadata and no handler", () => {
     const definition = apiary.GET("/users", {}, User)[DEFINITION];
-    expect(definition.errors).toEqual([]);
+    expect(definition.exceptions).toEqual([]);
     expect(definition.scopes).toEqual([]);
     expect(definition.tags).toEqual([]);
     expect(definition.spec).toEqual({});
@@ -54,7 +54,7 @@ describe("immutability", () => {
       base.withScopes("a"),
       base.withTags("t"),
       base.withStatus(204),
-      base.withErrors(NotFound),
+      base.withExceptions(NotFound),
       base.withSpec({ summary: "s" }),
       base.handle(() => ({ id: "1", name: "n" })),
     ];
@@ -66,7 +66,7 @@ describe("immutability", () => {
     expect(before.scopes).toEqual([]);
     expect(before.tags).toEqual([]);
     expect(before.status).toBe(200);
-    expect(before.errors).toEqual([]);
+    expect(before.exceptions).toEqual([]);
     expect(before.spec).toEqual({});
     expect(before.handler).toBeUndefined();
   });
@@ -116,35 +116,41 @@ describe("withStatus", () => {
   });
 });
 
-describe("withErrors", () => {
-  it("lists the errors across calls, in the order of the calls", () => {
-    class Conflict extends apiary.error("conflict", 409) {}
-    class Gone extends apiary.error("gone", 410) {}
+describe("withExceptions", () => {
+  it("lists the exceptions across calls, in the order of the calls", () => {
+    class Conflict extends apiary.exception("conflict", 409) {}
+    class Gone extends apiary.exception("gone", 410) {}
     const endpoint = apiary
       .GET("/users", {}, User)
-      .withErrors(NotFound)
-      .withErrors(Conflict, Gone);
-    expect(endpoint[DEFINITION].errors).toEqual([NotFound, Conflict, Gone]);
+      .withExceptions(NotFound)
+      .withExceptions(Conflict, Gone);
+    expect(endpoint[DEFINITION].exceptions).toEqual([NotFound, Conflict, Gone]);
   });
 
   it("lets a later class take the place of one with its code", () => {
-    class Other extends apiary.error("not_found", 404, { title: "Nothing" }) {}
-    class Conflict extends apiary.error("conflict", 409) {}
+    class Other extends apiary.exception("not_found", 404, {
+      title: "Nothing",
+    }) {}
+    class Conflict extends apiary.exception("conflict", 409) {}
     const endpoint = apiary
       .GET("/users", {}, User)
-      .withErrors(NotFound, Conflict)
-      .withErrors(Other);
-    expect(endpoint[DEFINITION].errors).toEqual([Conflict, Other]);
+      .withExceptions(NotFound, Conflict)
+      .withExceptions(Other);
+    expect(endpoint[DEFINITION].exceptions).toEqual([Conflict, Other]);
   });
 
   it("keeps one class of a code that one call names twice", () => {
-    class Other extends apiary.error("not_found", 404, { title: "Nothing" }) {}
-    const endpoint = apiary.GET("/users", {}, User).withErrors(NotFound, Other);
-    expect(endpoint[DEFINITION].errors).toEqual([Other]);
+    class Other extends apiary.exception("not_found", 404, {
+      title: "Nothing",
+    }) {}
+    const endpoint = apiary
+      .GET("/users", {}, User)
+      .withExceptions(NotFound, Other);
+    expect(endpoint[DEFINITION].exceptions).toEqual([Other]);
   });
 
-  it("has no error by default", () => {
-    expect(apiary.GET("/users", {}, User)[DEFINITION].errors).toEqual([]);
+  it("has no exception by default", () => {
+    expect(apiary.GET("/users", {}, User)[DEFINITION].exceptions).toEqual([]);
   });
 });
 
@@ -234,7 +240,7 @@ describe("handle", () => {
       .withScopes("users:read")
       .withTags("users")
       .withStatus(200)
-      .withErrors(NotFound)
+      .withExceptions(NotFound)
       .withSpec({ summary: "s" });
     expect(endpoint[DEFINITION].handler).toBe(handler);
     expect(endpoint[DEFINITION].scopes).toEqual(["users:read"]);
@@ -289,7 +295,7 @@ describe("isService", () => {
     }
     class RequestClock implements Clock {
       static readonly contract = ClockContract;
-      static readonly scoped = true;
+      static readonly perLifetime = true;
       now = (): number => 2;
     }
     expect(isService(SystemClock)).toBe(true);

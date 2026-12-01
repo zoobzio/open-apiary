@@ -1,4 +1,4 @@
-import type { ApiaryError } from "@open-apiary/schema";
+import type { ApiaryException } from "@open-apiary/schema";
 import type { OutputIssue } from "./types";
 
 /**
@@ -18,7 +18,7 @@ export class UnhandledEndpointError extends Error {
 
 /**
  * Thrown by `invoke` when the value of the handler fails the output
- * validator. It is no `ApiaryError`: the fault is in the API and not in the
+ * validator. It is no `ApiaryException`: the fault is in the API and not in the
  * request, so `respond` answers with a 500 that says nothing of it.
  * `issues` holds what the validator found.
  */
@@ -35,34 +35,34 @@ export class InvalidOutputError extends Error {
 }
 
 /**
- * Reported by `respond` when a handler throws an `ApiaryError` that its
+ * Reported by `respond` when a handler throws an `ApiaryException` that its
  * endpoint does not declare. The answer of the call is a 500. `id` holds
- * the operation id, and `cause` the error of the handler.
+ * the operation id, and `cause` the exception of the handler.
  */
-export class UndeclaredError extends Error {
+export class UndeclaredExceptionError extends Error {
   readonly id: string;
 
-  constructor(id: string, cause: ApiaryError) {
+  constructor(id: string, cause: ApiaryException) {
     super(
-      `the endpoint "${id}" threw the error "${cause.code}" (${cause.status}), which it does not declare — add its class to .withErrors()`,
+      `the endpoint "${id}" threw the exception "${cause.code}" (${cause.status}), which it does not declare — add its class to .withExceptions()`,
       { cause },
     );
-    this.name = "UndeclaredError";
+    this.name = "UndeclaredExceptionError";
     this.id = id;
   }
 }
 
 /**
- * Reported by `respond` when the extensions of a thrown error fail the
+ * Reported by `respond` when the extensions of a thrown exception fail the
  * validator of its class. The answer of the call is a 500. `id` holds the
- * operation id, and `cause` the error of the handler.
+ * operation id, and `cause` the exception of the handler.
  */
 export class InvalidExtensionsError extends Error {
   readonly id: string;
 
-  constructor(id: string, cause: ApiaryError, reason: string) {
+  constructor(id: string, cause: ApiaryException, reason: string) {
     super(
-      `the endpoint "${id}" threw the error "${cause.code}" with extensions that its class rejects — ${reason}`,
+      `the endpoint "${id}" threw the exception "${cause.code}" with extensions that its class rejects — ${reason}`,
       { cause },
     );
     this.name = "InvalidExtensionsError";
@@ -71,16 +71,16 @@ export class InvalidExtensionsError extends Error {
 }
 
 /**
- * Reported by `respond` when the headers of a thrown error fail the
+ * Reported by `respond` when the headers of a thrown exception fail the
  * validator of its class. The answer of the call is a 500. `id` holds the
- * operation id, and `cause` the error of the handler.
+ * operation id, and `cause` the exception of the handler.
  */
 export class InvalidHeadersError extends Error {
   readonly id: string;
 
-  constructor(id: string, cause: ApiaryError, reason: string) {
+  constructor(id: string, cause: ApiaryException, reason: string) {
     super(
-      `the endpoint "${id}" threw the error "${cause.code}" with headers that its class rejects — ${reason}`,
+      `the endpoint "${id}" threw the exception "${cause.code}" with headers that its class rejects — ${reason}`,
       { cause },
     );
     this.name = "InvalidHeadersError";

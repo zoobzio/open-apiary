@@ -19,7 +19,7 @@ src/
   endpoints/          the endpoints, as the default or the named exports of a file
   services/           one service class in each file, as its default export
   contracts/          the contracts of the services, as named exports
-  errors/             the error classes of the API, as named exports
+  exceptions/         the exception classes of the API, as named exports
   types/              the interfaces of the contracts
 ```
 
@@ -36,8 +36,8 @@ Each directory is optional, and each has one rule:
   for one contract fail the build.
 - `contracts/` holds the contracts, as named exports. The build exports
   every export of every file from one module, so a name is in one file.
-- `errors/` holds the error classes of the API, as named exports: each one
-  extends what `apiary.error` makes. The build checks every class, whether
+- `exceptions/` holds the exception classes of the API, as named exports: each one
+  extends what `apiary.exception` makes. The build checks every class, whether
   an endpoint declares it or not, and exports every export of every file
   from one module, so a name is in one file and a code in one class.
 - `types/` holds the interfaces of the contracts, and any other type that a
@@ -84,7 +84,7 @@ export default apiary
   .handle((ctx) => ({ time: ctx.resolve(ClockContract).now().toISOString() }));
 ```
 
-A class is a singleton. With `static readonly scoped = true`, each call
+A class is a singleton. With `static readonly perLifetime = true`, each call
 builds its own, from the context of the call. See
 [`@open-apiary/container`](../container).
 
@@ -119,6 +119,12 @@ apiary build
   wins. `info` defaults to the name and the version of the `package.json`.
 - `security` names the scheme that scopes bind to. An endpoint with scopes
   requires it. The scheme must be in `openapi.components.securitySchemes`.
+- `scopes` lists every scope that an endpoint may ask for. With it, the
+  build fails for an endpoint, of the source or of a preset, that asks for
+  a scope outside the list. Without it, an endpoint asks for any scope. The
+  list comes from where the server takes its scopes, such as the
+  `scopes_supported` of the OAuth 2.0 Protected Resource Metadata of the
+  API (RFC 9728).
 - `presets` lists the packages whose APIs this one takes in. See
   [Presets](#presets).
 
@@ -129,7 +135,7 @@ The build writes:
   time and registers one route for each entry, with no load of the code. It
   also lists the key of each contract of the API, under `contracts`, and
   of each one that a service fills, under `services`, and the code of each
-  error class, under `errors`.
+  exception class, under `exceptions`.
 - `routes/<id>.mjs`, one module for each endpoint. Its default export is
   the endpoint, whatever the name of its export in the source.
 - `_chunks/*.mjs`, the code that two or more routes import, such as a
@@ -144,7 +150,7 @@ The build writes:
 - `services.mjs`, the list of the service classes of the presets and of
   the source. The bundle holds the same list under `services`, and
   `makeApiary` provides each class to its container.
-- `errors.mjs`, every error class of the source and of the presets. An
+- `exceptions.mjs`, every exception class of the source and of the presets. An
   endpoint of a later layer imports one to throw it and to declare it.
 - `types.d.mts`, every type under `types/` and of the presets, with an
   empty `types.mjs` beside it.
@@ -211,8 +217,8 @@ layer over them. The build takes from each preset:
   one container, so a handler of the source resolves a service of a preset
   as the handlers of the preset do, and gets the same instance. A handler
   of the preset resolves a service of the source the same way.
-- **Its contracts, its errors, and its types.** `contracts.mjs`,
-  `errors.mjs`, and `types.d.mts` export
+- **Its contracts, its exceptions, and its types.** `contracts.mjs`,
+  `exceptions.mjs`, and `types.d.mts` export
   them with those of the source, so a later layer imports each from one
   package.
 
@@ -246,7 +252,7 @@ presets and no more.
 
 A preset is a dependency or a peer dependency of the project, since the
 output imports it. Its `exports` list `./manifest.json`, `./routes/*`, and,
-when the build wrote them, `./services`, `./contracts`, `./errors`, and
+when the build wrote them, `./services`, `./contracts`, `./exceptions`, and
 `./types`.
 A preset takes `open-apiary` and `zod` as peer dependencies, so the server
 runs one copy of each. A contract that a preset leaves open, such as a
@@ -272,8 +278,8 @@ The build fails with `InvalidSourceError` when:
   default export, or two files fill one contract;
 - a file under `contracts/` exports no contract, exports one by default, or
   shares the name of an export or the key of a contract with another file;
-- a file under `errors/` exports no error class, exports one by default,
-  shares the name of an export or the code of an error with another file,
+- a file under `exceptions/` exports no exception class, exports one by default,
+  shares the name of an export or the code of an exception with another file,
   or exports a class with a status outside 400 to 599, an extension with a
   reserved name, or a header that is not in lower case;
 
@@ -286,19 +292,21 @@ The build fails with `InvalidSourceError` when:
 - two endpoints share an operation id, in any case of the letters;
 - an endpoint requires a caller, with `withAuth` or with scopes, and the
   config has no `security`;
+- an endpoint asks for a scope that the `scopes` of the config does not
+  list;
 - a validator has no JSON Schema form;
-- a member of `withErrors` is no class of an error, or the status of one is
+- a member of `withExceptions` is no class of an exception, or the status of one is
   not from 400 to 599, or is the success status of the endpoint;
-- the extensions of an error have a member that the problem has already:
+- the extensions of an exception have a member that the problem has already:
   `type`, `title`, `status`, `detail`, `instance`, or `code`;
-- two errors of the API share a code and differ.
+- two exceptions of the API share a code and differ.
 
-The document lists the errors of each operation under `responses`, as
-`application/problem+json`: the classes of `withErrors`, a 400 for an
+The document lists the exceptions of each operation under `responses`, as
+`application/problem+json`: the classes of `withExceptions`, a 400 for an
 endpoint with a validator, a 401 for one that requires a caller, a 403 for
 one with scopes, and a 500. The schema
-of each error is under `components.schemas`, named after its code:
-`user_not_found` is `UserNotFoundProblem`. Several errors of one status
+of each exception is under `components.schemas`, named after its code:
+`user_not_found` is `UserNotFoundProblem`. Several exceptions of one status
 are a `oneOf`.
 
 The operation id is derived from the method and the route: `GET /users/{id}`

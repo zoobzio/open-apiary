@@ -42,16 +42,16 @@ export class CircularServiceError extends Error {
 }
 
 /**
- * Thrown by `resolve` when a singleton asks for a scoped service. The
- * singleton outlives the scope, so it would hold the service of one request
- * for every later one. `key` holds the key of the scoped service.
+ * Thrown by `resolve` when a singleton asks for a per-lifetime service. The
+ * singleton outlives the lifetime, so it would hold the service of one request
+ * for every later one. `key` holds the key of the per-lifetime service.
  */
 export class CaptiveServiceError extends Error {
   readonly key: string;
 
   constructor(key: string) {
     super(
-      `the scoped service "${key}" resolves only in a scope — a singleton cannot hold it`,
+      `the per-lifetime service "${key}" resolves only in a lifetime — a singleton cannot hold it`,
     );
     this.name = "CaptiveServiceError";
     this.key = key;
@@ -60,12 +60,12 @@ export class CaptiveServiceError extends Error {
 
 /**
  * Thrown by `resolve` and `register` after a dispose. `what` tells whether
- * the container or one scope of it is disposed.
+ * the container or one lifetime of it is disposed.
  */
 export class DisposedError extends Error {
-  readonly what: "container" | "scope";
+  readonly what: "container" | "lifetime";
 
-  constructor(what: "container" | "scope") {
+  constructor(what: "container" | "lifetime") {
     super(`the ${what} is disposed`);
     this.name = "DisposedError";
     this.what = what;

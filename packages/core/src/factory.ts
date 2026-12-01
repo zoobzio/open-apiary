@@ -12,9 +12,9 @@ import type { Apiary, ApiaryOptions, Failure, RawInput, Result } from "./types";
 import { makeContainer } from "@open-apiary/container";
 import {
   DEFINITION,
-  errorsOf,
-  InternalError,
-  isApiaryError,
+  exceptionsOf,
+  InternalException,
+  isApiaryException,
   isEndpoint,
   LogContract,
   PROBLEM_TYPE,
@@ -25,18 +25,18 @@ import {
   InvalidExtensionsError,
   InvalidHeadersError,
   InvalidRouteModuleError,
-  UndeclaredError,
+  UndeclaredExceptionError,
   UnfilledContractsError,
   UnknownEndpointError,
 } from "./error";
 import { invoke } from "./invoke";
 import { withBase } from "./services";
 
-/** The headers of an error response. */
+/** The headers of an exception response. */
 const PROBLEM_HEADERS = { "content-type": PROBLEM_TYPE } as const;
 
 /** The problem of a 500: the answer for an error that no endpoint declares. */
-const INTERNAL = problemOf(new InternalError());
+const INTERNAL = problemOf(new InternalException());
 
 /** The data of a bundle entry: the entry less its loader. */
 const dataOf = (entry: BundleEntry): ManifestEntry => {
@@ -171,7 +171,7 @@ export const makeApiary = <B extends Bundle>(
   };
 
   /**
-   * Makes the problem of an error that the endpoint may answer with, from
+   * Makes the problem of an exception that the endpoint may answer with, from
    * the class that the endpoint declares. Returns the error to report when
    * the endpoint may not: the error as it is, or one that says why.
    */
@@ -180,14 +180,14 @@ export const makeApiary = <B extends Bundle>(
     loaded: AnyEndpoint | undefined,
     error: unknown,
   ): { answer: Result<unknown> } | { fault: unknown } => {
-    if (loaded === undefined || !isApiaryError(error)) {
+    if (loaded === undefined || !isApiaryException(error)) {
       return { fault: error };
     }
-    const declared = errorsOf(loaded[DEFINITION]).find(
+    const declared = exceptionsOf(loaded[DEFINITION]).find(
       ({ code }) => code === error.code,
     );
     if (declared === undefined) {
-      return { fault: new UndeclaredError(id, error) };
+      return { fault: new UndeclaredExceptionError(id, error) };
     }
     const extensions = declared.extensions?.safeParse(error.extensions);
     if (extensions !== undefined && !extensions.success) {

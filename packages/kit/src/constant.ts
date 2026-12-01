@@ -45,12 +45,12 @@ export const SERVICES = "services";
 export const CONTRACTS = "contracts";
 
 /**
- * The directory of the errors, under the source directory, and the name of
- * the errors module in the output directory, with no extension. The build
+ * The directory of the exceptions, under the source directory, and the name of
+ * the exceptions module in the output directory, with no extension. The build
  * exports every export of every file under the directory, and checks each
- * error class among them.
+ * exception class among them.
  */
-export const ERRORS = "errors";
+export const EXCEPTIONS = "exceptions";
 
 /**
  * The directory of the types, under the source directory, and the name of

@@ -1,15 +1,17 @@
 import type { NuxtModule } from "@nuxt/schema";
-import type { Manifest, ManifestEntry } from "open-apiary";
+import type { RouteOptions } from "@open-apiary/h3";
+import type { ApiaryOptions, Manifest, ManifestEntry } from "open-apiary";
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
   addServerHandler,
   addServerTemplate,
   createResolver,
   defineNuxtModule,
+  resolveAlias,
 } from "@nuxt/kit";
 import { normalize, toH3Route } from "@open-apiary/h3";
 
@@ -30,13 +32,46 @@ import { ENGINE, OPENAPI, OPTIONS, ROUTES } from "./constant";
  * });
  * ```
  *
+ * - `server` names a file of the app whose default export is the
+ *   {@link ServerOptions}: what a config cannot hold, because it is code.
+ *   The path is relative to the root of the app, or starts with an alias of
+ *   it, as `~~/server/apiary`.
+ *
  * The app registers no service: the package holds the classes of the API
  * and of its presets, under its `services/`.
  */
 export interface ModuleOptions {
   package?: string;
   base?: string;
+  server?: string;
 }
+
+/**
+ * What the file under `server` exports by default: the options of the
+ * service, and the caller of a request.
+ *
+ * - `caller` builds the caller of a request to an endpoint, or returns
+ *   `undefined` for a request with none. It runs for a request that an
+ *   endpoint takes, and for no other request of the app. Without it, the
+ *   caller is `event.context.apiary.caller`.
+ * - `challenge` is the `WWW-Authenticate` of a 401.
+ * - `authorize` decides whether a caller may call an endpoint with scopes.
+ * - `onError` takes each error that the service answers with a 500 for.
+ *
+ * ```ts
+ * // server/apiary.ts
+ * import type { ServerOptions } from "@open-apiary/nuxt";
+ *
+ * export default {
+ *   challenge: "Bearer",
+ *   caller: (event) => callerOf(event),
+ * } satisfies ServerOptions;
+ * ```
+ */
+export interface ServerOptions
+  extends
+    Pick<ApiaryOptions, "authorize" | "challenge" | "onError">,
+    RouteOptions {}
 
 /** One server handler that the module registers for an endpoint. */
 export interface RouteHandler {
@@ -96,20 +131,32 @@ export const routesOf = (
  * checks that a class fills each one: the server fails when it makes the
  * service, with every open contract, and not at the first resolve of one.
  *
+ *
+ * The module also exports `options`: the default export of the server file
+ * of the app, or an empty object without one. The service takes it, and so
+ * does the handler of each route, for the caller.
+ *
  * @param manifest - The manifest of the package.
  * @param pkg - The name of the package.
  * @param runtime - The path of the runtime module that makes the service.
+ * @param server - The path of the server file of the app, when it has one.
  */
 export const engineSource = (
   manifest: Manifest,
   pkg: string,
   runtime: string,
+  server?: string,
 ): string => {
   const lines = [
     `import { makeApiary } from ${JSON.stringify(runtime)};`,
     ...(manifest.services === undefined
       ? []
       : [`import shipped from ${JSON.stringify(`${pkg}/services`)};`]),
+    ...(server === undefined
+      ? []
+      : [`import server from ${JSON.stringify(server)};`]),
+    "",
+    `export const options = ${server === undefined ? "{}" : "server"};`,
     "",
     "export const apiary = makeApiary({",
     "  endpoints: {",
@@ -133,7 +180,7 @@ export const engineSource = (
   if (manifest.contracts !== undefined) {
     lines.push(`  contracts: ${JSON.stringify(manifest.contracts)},`);
   }
-  lines.push("});", "");
+  lines.push("}, options);", "");
   if (manifest.contracts !== undefined) {
     lines.push("apiary.check();", "");
   }
@@ -142,7 +189,7 @@ export const engineSource = (
 
 /**
  * Makes the source of the virtual module of one route. The module takes the
- * service and makes the handler of one endpoint of it.
+ * service and its options, and makes the handler of one endpoint of it.
  *
  * @param id - The operation id of the endpoint.
  * @param runtime - The path of the runtime module that makes the handler.
@@ -150,9 +197,9 @@ export const engineSource = (
 export const routeSource = (id: string, runtime: string): string =>
   [
     `import { defineApiaryRoute } from ${JSON.stringify(runtime)};`,
-    `import { apiary } from ${JSON.stringify(ENGINE)};`,
+    `import { apiary, options } from ${JSON.stringify(ENGINE)};`,
     "",
-    `export default defineApiaryRoute(apiary, ${JSON.stringify(id)});`,
+    `export default defineApiaryRoute(apiary, ${JSON.stringify(id)}, options);`,
     "",
   ].join("\n");
 
@@ -201,8 +248,10 @@ const readManifest = (path: string): Manifest => {
  * - `<base>/**` answers 404 for a request that no endpoint takes. The module
  *   leaves it out when the base is the root.
  *
- * The caller comes from `event.context.apiary.caller`. A server middleware
- * sets it from the request. Without one, the caller has no scopes.
+ * The caller comes from the `caller` of the server file of the app, which
+ * runs for a request to an endpoint. Without one it comes from
+ * `event.context.apiary.caller`, which a server middleware sets. A request
+ * that neither describes has no caller.
  */
 const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   meta: { name: "@open-apiary/nuxt", configKey: "openApiary" },
@@ -217,6 +266,19 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const base = normalizeBase(options.base ?? "/api");
     const pkg = options.package;
     const root = nuxt.options.rootDir;
+
+    if (
+      options.server !== undefined &&
+      (typeof options.server !== "string" || options.server === "")
+    ) {
+      throw new Error(
+        "@open-apiary/nuxt: `server` names the file that exports the options of the server",
+      );
+    }
+    const server =
+      options.server === undefined
+        ? undefined
+        : resolve(root, resolveAlias(options.server, nuxt.options.alias));
 
     const manifest = readManifest(resolveFile(pkg, "manifest.json", root));
     const openapi = resolveFile(pkg, "openapi.json", root);
@@ -248,7 +310,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const engine = resolver.resolve("./runtime/engine");
     addServerTemplate({
       filename: ENGINE,
-      getContents: () => engineSource(manifest, pkg, engine),
+      getContents: () => engineSource(manifest, pkg, engine, server),
     });
 
     const runtime = resolver.resolve("./runtime/route");

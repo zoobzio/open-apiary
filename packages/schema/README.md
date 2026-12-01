@@ -1,6 +1,6 @@
 # @open-apiary/schema
 
-The authoring API: the endpoint builder, the error, the operation id, and
+The authoring API: the endpoint builder, the exception, the operation id, and
 the types of a manifest and a bundle. The package has no runtime of its own. The
 public [`open-apiary`](../open-apiary) package re-exports it.
 
@@ -19,14 +19,14 @@ has one member for each parameter of the route. `GET` and `DELETE` take no
 `body`.
 
 ```ts
-import { apiary, ConflictError } from "open-apiary";
+import { apiary, ConflictException } from "open-apiary";
 import { z } from "zod";
 
 export default apiary
   .POST("/users", { body: NewUser }, User)
   .handle(async (_ctx, input) => users.create(input.body))
   .withStatus(201)
-  .withErrors(ConflictError)
+  .withExceptions(ConflictException)
   .withScopes("users:write")
   .withTags("users")
   .withSpec({ summary: "Create a user" });
@@ -49,9 +49,12 @@ export default apiary
 - An API adds the members of a caller to the `Caller` interface once, with
   `declare module "open-apiary" { interface Caller { … } }`, and every
   handler reads them typed.
+- An API declares its scopes once, with
+  `declare module "open-apiary" { interface Vocabulary { scope: … } }`, and
+  `withScopes` takes no other. Without the declaration it takes any string.
 - `withStatus` sets the success status. The default is 200, and 201 for
   `POST`.
-- `withErrors` declares the errors that the endpoint may answer with: the
+- `withExceptions` declares the exceptions that the endpoint may answer with: the
   classes of them. The kit lists each one under `responses`, and the core
   answers with a 500 for an error that is not among them.
 - `withTags` and `withSpec` extend the OpenAPI operation. `withSpec` merges
@@ -60,44 +63,44 @@ export default apiary
 Each method returns a new endpoint. The definition is under the
 `DEFINITION` symbol. `isEndpoint` tests for it.
 
-## Errors
+## Exceptions
 
-`apiary.error(code, status, options)` makes the class of an error. A
+`apiary.exception(code, status, options)` makes the class of an exception. A
 handler, or a service under it, throws one, and the response is a problem
 details object, as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 defines it.
 
 ```ts
-export class UserNotFound extends apiary.error("user_not_found", 404, {
+export class UserNotFound extends apiary.exception("user_not_found", 404, {
   extensions: z.object({ id: z.uuid() }),
 }) {}
 
 throw new UserNotFound({ id }, "no user has this id");
 ```
 
-| Member       | In the problem                                                                |
-| ------------ | ----------------------------------------------------------------------------- |
-| `code`       | `code`. It names the error, and is unique in an API.                          |
-| `status`     | `status`, and the status of the response. From 400 to 599.                    |
-| `title`      | `title`. The default is the reason phrase of the status.                      |
-| `type`       | `type`. The default is `about:blank`. Set it when a URI documents the error.  |
-| `extensions` | One member for each member of the validator. None can replace a member above. |
+| Member       | In the problem                                                                   |
+| ------------ | -------------------------------------------------------------------------------- |
+| `code`       | `code`. It names the exception, and is unique in an API.                         |
+| `status`     | `status`, and the status of the response. From 400 to 599.                       |
+| `title`      | `title`. The default is the reason phrase of the status.                         |
+| `type`       | `type`. The default is `about:blank`. Set it when a URI documents the exception. |
+| `extensions` | One member for each member of the validator. None can replace a member above.    |
 
 The constructor of a class with no extensions takes the detail of the
 throw. One with extensions takes them first, then the detail. The detail is
 the `detail` of the problem, and is absent when the throw gives none.
 
 The package has a class for each common status, with no extensions:
-`BadRequestError`, `UnauthorizedError`, `PaymentRequiredError`,
-`NotFoundError`, `MethodNotAllowedError`, `NotAcceptableError`,
-`RequestTimeoutError`, `ConflictError`, `GoneError`,
-`PreconditionFailedError`, `ContentTooLargeError`,
-`UnsupportedMediaTypeError`, `RangeNotSatisfiableError`,
-`UnprocessableContentError`, `LockedError`, `FailedDependencyError`,
-`PreconditionRequiredError`, `TooManyRequestsError`,
-`UnavailableForLegalReasonsError`, `NotImplementedError`,
-`BadGatewayError`, `ServiceUnavailableError`, `GatewayTimeoutError`, and
-`InsufficientStorageError`.
+`BadRequestException`, `UnauthorizedException`, `PaymentRequiredException`,
+`NotFoundException`, `MethodNotAllowedException`, `NotAcceptableException`,
+`RequestTimeoutException`, `ConflictException`, `GoneException`,
+`PreconditionFailedException`, `ContentTooLargeException`,
+`UnsupportedMediaTypeException`, `RangeNotSatisfiableException`,
+`UnprocessableContentException`, `LockedException`, `FailedDependencyException`,
+`PreconditionRequiredException`, `TooManyRequestsException`,
+`UnavailableForLegalReasonsException`, `NotImplementedException`,
+`BadGatewayException`, `ServiceUnavailableException`, `GatewayTimeoutException`, and
+`InsufficientStorageException`.
 
 A class declares the headers of its response with `headers`, a validator
 of each by its name in lower case. A throw gives them after the extensions
@@ -105,7 +108,7 @@ and before the detail, and the OpenAPI document lists them under the
 response of every endpoint that declares the class.
 
 ```ts
-export class QuotaExceeded extends apiary.error("quota_exceeded", 429, {
+export class QuotaExceeded extends apiary.exception("quota_exceeded", 429, {
   headers: z.object({ "retry-after": z.string() }),
 }) {}
 
@@ -114,27 +117,27 @@ throw new QuotaExceeded({ "retry-after": "3600" }, "the quota is spent");
 
 Five classes of the package declare one:
 
-| Class                      | Header             | Required |
-| -------------------------- | ------------------ | -------- |
-| `UnauthorizedError`        | `www-authenticate` | No       |
-| `MethodNotAllowedError`    | `allow`            | Yes      |
-| `RangeNotSatisfiableError` | `content-range`    | Yes      |
-| `TooManyRequestsError`     | `retry-after`      | Yes      |
-| `ServiceUnavailableError`  | `retry-after`      | No       |
+| Class                          | Header             | Required |
+| ------------------------------ | ------------------ | -------- |
+| `UnauthorizedException`        | `www-authenticate` | No       |
+| `MethodNotAllowedException`    | `allow`            | Yes      |
+| `RangeNotSatisfiableException` | `content-range`    | Yes      |
+| `TooManyRequestsException`     | `retry-after`      | Yes      |
+| `ServiceUnavailableException`  | `retry-after`      | No       |
 
 The core answers with four of its own:
 
-| Class               | Status | Answered                                                                 |
-| ------------------- | ------ | ------------------------------------------------------------------------ |
-| `InvalidInputError` | 400    | When a part of the input fails its validator. `errors` lists the issues. |
-| `UnauthorizedError` | 401    | When the endpoint requires a caller and the request has none.            |
-| `ForbiddenError`    | 403    | When the caller lacks a scope of the endpoint. `scopes` lists them.      |
-| `InternalError`     | 500    | For every error that the endpoint does not declare.                      |
+| Class                   | Status | Answered                                                                 |
+| ----------------------- | ------ | ------------------------------------------------------------------------ |
+| `InvalidInputException` | 400    | When a part of the input fails its validator. `errors` lists the issues. |
+| `UnauthorizedException` | 401    | When the endpoint requires a caller and the request has none.            |
+| `ForbiddenException`    | 403    | When the caller lacks a scope of the endpoint. `scopes` lists them.      |
+| `InternalException`     | 500    | For every error that the endpoint does not declare.                      |
 
-With no `withErrors`, an endpoint with a validator may answer with the
+With no `withExceptions`, an endpoint with a validator may answer with the
 first, one that requires a caller with the second, and one with scopes with
-the third. `errorsOf(definition)` lists what an
-endpoint may answer with, `isApiaryError` tells an error of an API from any
+the third. `exceptionsOf(definition)` lists what an
+endpoint may answer with, `isApiaryException` tells an exception of an API from any
 other, and `problemOf` makes the problem of one.
 
 ## Services

@@ -12,7 +12,7 @@ export interface Contract<T> {
   readonly "~type"?: T;
 }
 
-/** What resolves a service: a container, or one scope of it. */
+/** What resolves a service: a container, or one lifetime of it. */
 export interface Resolver {
   /**
    * Returns the service of a contract.
@@ -20,8 +20,8 @@ export interface Resolver {
    * @throws UnregisteredServiceError when no class is registered under the
    * contract.
    * @throws CircularServiceError when the service needs itself to be built.
-   * @throws CaptiveServiceError when a singleton asks for a scoped service.
-   * @throws DisposedError when the container or the scope is disposed.
+   * @throws CaptiveServiceError when a singleton asks for a per-lifetime service.
+   * @throws DisposedError when the container or the lifetime is disposed.
    */
   resolve: <T>(contract: Contract<T>) => T;
 }
@@ -29,7 +29,7 @@ export interface Resolver {
 /**
  * The disposal hook of a service. A service that holds a resource, such as a
  * connection, implements `dispose` to release it. The container awaits it
- * once: at the end of the scope for a scoped service, and when the container
+ * once: at the end of the lifetime for a per-lifetime service, and when the container
  * is disposed for a singleton.
  */
 export interface Disposal {
@@ -37,19 +37,19 @@ export interface Disposal {
 }
 
 /**
- * A class that a container builds a service from. The static `scoped` is the
- * switch of its lifetime:
+ * A class that a container builds a service from. The static `perLifetime` is the
+ * switch of how long its service lives:
  *
  * - Absent or `false`, the service is a singleton. The container builds it at
  *   the first resolve and keeps it. The constructor takes a resolver that
  *   resolves singletons only.
- * - `true`, the service is scoped. Each scope builds its own at the first
- *   resolve. The constructor takes the context of the scope, which also
+ * - `true`, the service is per lifetime. Each lifetime builds its own at the first
+ *   resolve. The constructor takes the context of the lifetime, which also
  *   resolves.
  *
  * ```ts
  * class RequestAudit implements Audit {
- *   static readonly scoped = true;
+ *   static readonly perLifetime = true;
  *   constructor(ctx: Context) {
  *     this.caller = ctx.caller;
  *   }
@@ -60,21 +60,21 @@ export interface Disposal {
  * from its argument.
  */
 export type ServiceClass<T, C extends Resolver = Resolver> =
-  | { new (ctx: Resolver): T; readonly scoped?: false }
-  | { new (ctx: C): T; readonly scoped: true };
+  | { new (ctx: Resolver): T; readonly perLifetime?: false }
+  | { new (ctx: C): T; readonly perLifetime: true };
 
 /**
- * One scope of a container: the lifetime of one unit of work, such as a
- * request. `context` is what the scope was opened with, plus `resolve`. A
- * scoped service is built once in the scope. A singleton comes from the
+ * The lifetime of one unit of work, such as a request: what
+ * `container.lifetime` opens. `context` is what the lifetime was opened with, plus `resolve`. A
+ * per-lifetime service is built once in the lifetime. A singleton comes from the
  * container.
  */
-export interface Scope<C extends Resolver = Resolver> {
+export interface Lifetime<C extends Resolver = Resolver> {
   readonly context: C;
 
   /**
-   * Disposes the scoped services that the scope built, the last one first,
-   * and closes the scope. A second call does nothing. Every service is
+   * Disposes the per-lifetime services that the lifetime built, the last one first,
+   * and closes the lifetime. A second call does nothing. Every service is
    * disposed even when one fails: one failure is thrown as it is, and several
    * as an `AggregateError`.
    */
@@ -82,8 +82,8 @@ export interface Scope<C extends Resolver = Resolver> {
 }
 
 /**
- * A registry of service classes by contract. `C` is the context of a scope:
- * what a scoped service takes in its constructor.
+ * A registry of service classes by contract. `C` is the context of a lifetime:
+ * what a per-lifetime service takes in its constructor.
  */
 export interface Container<C extends Resolver = Resolver> {
   /**
@@ -122,21 +122,21 @@ export interface Container<C extends Resolver = Resolver> {
 
   /**
    * The resolver of the singletons: what a singleton takes in its
-   * constructor. It resolves outside a scope, so its `resolve` throws
-   * `CaptiveServiceError` for a scoped service.
+   * constructor. It resolves outside a lifetime, so its `resolve` throws
+   * `CaptiveServiceError` for a per-lifetime service.
    */
   readonly root: Resolver;
 
   /**
-   * Opens a scope. `base` is the context of the scope less its `resolve`,
-   * which the scope adds.
+   * Opens a lifetime. `base` is the context of the lifetime less its `resolve`,
+   * which the lifetime adds.
    */
-  scope: (base: Omit<C, keyof Resolver>) => Scope<C>;
+  lifetime: (base: Omit<C, keyof Resolver>) => Lifetime<C>;
 
   /**
    * Disposes the singletons that the container built, the last one first,
    * and closes the container. A second call does nothing. The errors are as
-   * those of {@link Scope.dispose}.
+   * those of {@link Lifetime.dispose}.
    */
   dispose: () => Promise<void>;
 }

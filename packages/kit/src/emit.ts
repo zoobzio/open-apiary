@@ -8,7 +8,7 @@ import {
   CONTRACTS,
   ENTRY_DIR,
   ENTRY,
-  ERRORS,
+  EXCEPTIONS,
   ROUTES,
   SERVICES,
   TYPES,
@@ -47,7 +47,7 @@ const entryOf = (endpoint: Identified): ManifestEntry => {
  * build writes it as `manifest.json`. A framework integration reads it at
  * build time and registers one route for each entry, so it learns the routes
  * with no load of the code of the package. It also lists the contracts of
- * the build, those that a service fills, and the codes of its error
+ * the build, those that a service fills, and the codes of its exception
  * classes, and says whether the build
  * wrote a types module.
  *
@@ -57,14 +57,14 @@ export const manifest = (kit: Kit): Manifest => ({
   endpoints: kit.endpoints.map(entryOf),
   ...(kit.provides !== undefined && { services: kit.provides }),
   ...(kit.declares !== undefined && { contracts: kit.declares }),
-  ...(kit.raises !== undefined && { errors: kit.raises }),
+  ...(kit.raises !== undefined && { exceptions: kit.raises }),
   ...(kit.typed === true && { types: true }),
 });
 
 /** The names of the presets of a build that have a module of the given kind. */
 const presetsWith = (
   kit: Kit,
-  kind: "services" | "contracts" | "errors" | "types",
+  kind: "services" | "contracts" | "exceptions" | "types",
 ): string[] =>
   (kit.presets ?? [])
     .filter((preset) => preset.manifest[kind] !== undefined)
@@ -80,7 +80,7 @@ const SERVICE_TYPE = [
   "// oxlint-disable-next-line typescript/no-explicit-any -- a service takes the context of its lifetime",
   "type Service = (abstract new (ctx: any) => unknown) & {",
   "  readonly contract: { readonly key: string };",
-  "  readonly scoped?: boolean;",
+  "  readonly perLifetime?: boolean;",
   "};",
 ];
 
@@ -90,8 +90,8 @@ export const servicesPath = (): string => join(ENTRY_DIR, `${SERVICES}.ts`);
 /** The path of the generated contracts module, relative to the project root. */
 export const contractsPath = (): string => join(ENTRY_DIR, `${CONTRACTS}.ts`);
 
-/** The path of the generated errors module, relative to the project root. */
-export const errorsPath = (): string => join(ENTRY_DIR, `${ERRORS}.ts`);
+/** The path of the generated exceptions module, relative to the project root. */
+export const exceptionsPath = (): string => join(ENTRY_DIR, `${EXCEPTIONS}.ts`);
 
 /** The path of the generated types module, relative to the project root. */
 export const typesPath = (): string => join(ENTRY_DIR, `${TYPES}.ts`);
@@ -160,24 +160,24 @@ export const contracts = (kit: Kit): string | undefined => {
 };
 
 /**
- * Makes the source of the errors module, or nothing for a build with no
- * errors. The module exports the errors of each preset that has some, then
- * every export of each file under `errors/`, so a consumer imports every
- * error class of the API from one place: a later layer to throw or to
+ * Makes the source of the exceptions module, or nothing for a build with no
+ * exceptions. The module exports the exceptions of each preset that has some, then
+ * every export of each file under `exceptions/`, so a consumer imports every
+ * exception class of the API from one place: a later layer to throw or to
  * declare one, and a client to tell one from another.
  *
  * @param kit - The validated build.
  */
-export const errors = (kit: Kit): string | undefined => {
+export const exceptions = (kit: Kit): string | undefined => {
   if (kit.raises === undefined) {
     return undefined;
   }
   const from = join(kit.root, ENTRY_DIR);
   const lines: string[] = [BANNER, ""];
-  for (const name of presetsWith(kit, "errors")) {
-    lines.push(`export * from ${JSON.stringify(`${name}/${ERRORS}`)};`);
+  for (const name of presetsWith(kit, "exceptions")) {
+    lines.push(`export * from ${JSON.stringify(`${name}/${EXCEPTIONS}`)};`);
   }
-  for (const file of kit.errors ?? []) {
+  for (const file of kit.exceptions ?? []) {
     lines.push(`export * from ${JSON.stringify(specifier(from, file))};`);
   }
   return `${lines.join("\n")}\n`;

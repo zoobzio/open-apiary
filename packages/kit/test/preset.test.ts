@@ -65,7 +65,7 @@ const SERVICE_TYPE = [
   "// oxlint-disable-next-line typescript/no-explicit-any -- a service takes the context of its lifetime",
   "type Service = (abstract new (ctx: any) => unknown) & {",
   "  readonly contract: { readonly key: string };",
-  "  readonly scoped?: boolean;",
+  "  readonly perLifetime?: boolean;",
   "};",
 ];
 

@@ -70,7 +70,7 @@ const isManifest = (value: unknown): value is Manifest => {
     ) &&
     (value.services === undefined || Array.isArray(value.services)) &&
     (value.contracts === undefined || Array.isArray(value.contracts)) &&
-    (value.errors === undefined || Array.isArray(value.errors))
+    (value.exceptions === undefined || Array.isArray(value.exceptions))
   );
 };
 

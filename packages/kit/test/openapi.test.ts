@@ -2,12 +2,12 @@ import type { Identified, KitConfig } from "../src/types";
 
 import {
   apiary,
-  BadGatewayError,
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-  ServiceUnavailableError,
-  TooManyRequestsError,
+  BadGatewayException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+  TooManyRequestsException,
 } from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -33,8 +33,8 @@ const secured: KitConfig = {
 /** The output of most endpoints under test. */
 const User = z.object({ id: z.string(), name: z.string() });
 
-/** An error with an extension. */
-class UserNotFound extends apiary.error("user_not_found", 404, {
+/** An exception with an extension. */
+class UserNotFound extends apiary.exception("user_not_found", 404, {
   extensions: z.object({ id: z.string(), hint: z.string().optional() }),
 }) {}
 
@@ -379,10 +379,12 @@ describe("derive", () => {
     expect(responses[299]?.description).toBe("Response 299");
   });
 
-  it("adds a response for each error of withErrors, and the 500", () => {
+  it("adds a response for each exception of withExceptions, and the 500", () => {
     const doc = document([
       identifiedOf(
-        listUsers.withErrors(UserNotFound).withErrors(BadGatewayError),
+        listUsers
+          .withExceptions(UserNotFound)
+          .withExceptions(BadGatewayException),
         "src/list.ts",
       ),
     ]);
@@ -398,7 +400,7 @@ describe("derive", () => {
 
   it("writes the schema of each problem under the components, in name order", () => {
     const doc = document([
-      identifiedOf(listUsers.withErrors(UserNotFound), "src/list.ts"),
+      identifiedOf(listUsers.withExceptions(UserNotFound), "src/list.ts"),
     ]);
     expect(schemasOf(doc)).toEqual({
       InternalErrorProblem: {
@@ -442,13 +444,13 @@ describe("derive", () => {
     ]);
   });
 
-  it("writes the type of an error that names one", () => {
-    class Quota extends apiary.error("quota_exceeded", 429, {
+  it("writes the type of an exception that names one", () => {
+    class Quota extends apiary.exception("quota_exceeded", 429, {
       title: "Quota Exceeded",
       type: "https://example.com/problems/quota",
     }) {}
     const doc = document([
-      identifiedOf(listUsers.withErrors(Quota), "src/list.ts"),
+      identifiedOf(listUsers.withExceptions(Quota), "src/list.ts"),
     ]);
     expect(
       (
@@ -460,11 +462,11 @@ describe("derive", () => {
     });
   });
 
-  it("lists the errors of one status under oneOf", () => {
-    class OrgNotFound extends apiary.error("org_not_found", 404) {}
+  it("lists the exceptions of one status under oneOf", () => {
+    class OrgNotFound extends apiary.exception("org_not_found", 404) {}
     const doc = document([
       identifiedOf(
-        listUsers.withErrors(UserNotFound, OrgNotFound),
+        listUsers.withExceptions(UserNotFound, OrgNotFound),
         "src/list.ts",
       ),
     ]);
@@ -487,11 +489,14 @@ describe("derive", () => {
     });
   });
 
-  it("lists the headers that the class of an error declares", () => {
+  it("lists the headers that the class of an exception declares", () => {
     const responses = operationOf(
       document([
         identifiedOf(
-          listUsers.withErrors(TooManyRequestsError, ServiceUnavailableError),
+          listUsers.withExceptions(
+            TooManyRequestsException,
+            ServiceUnavailableException,
+          ),
           "src/list.ts",
         ),
       ]),
@@ -507,12 +512,12 @@ describe("derive", () => {
     expect(responses[500]).not.toHaveProperty("headers");
   });
 
-  it("requires a header of a status only when each of its errors does", () => {
-    class Throttled extends apiary.error("throttled", 429) {}
+  it("requires a header of a status only when each of its exceptions does", () => {
+    class Throttled extends apiary.exception("throttled", 429) {}
     const responses = operationOf(
       document([
         identifiedOf(
-          listUsers.withErrors(TooManyRequestsError, Throttled),
+          listUsers.withExceptions(TooManyRequestsException, Throttled),
           "src/list.ts",
         ),
       ]),
@@ -526,11 +531,11 @@ describe("derive", () => {
 
   it("rejects a header that is not in lower case, or that the problem sets", () => {
     for (const name of ["Retry-After", "content-type"]) {
-      class Odd extends apiary.error("odd", 429, {
+      class Odd extends apiary.exception("odd", 429, {
         headers: z.object({ [name]: z.string() }),
       }) {}
       expect(() =>
-        document([identifiedOf(listUsers.withErrors(Odd), "src/list.ts")]),
+        document([identifiedOf(listUsers.withExceptions(Odd), "src/list.ts")]),
       ).toThrow(`cannot have the header \`${name}\``);
     }
   });
@@ -570,14 +575,14 @@ describe("derive", () => {
     expect(schemasOf(doc).ForbiddenProblem?.required).not.toContain("scopes");
   });
 
-  it("shares one component between the endpoints that declare an error", () => {
+  it("shares one component between the endpoints that declare an exception", () => {
     const doc = document([
-      identifiedOf(listUsers.withErrors(NotFoundError), "src/a.ts"),
+      identifiedOf(listUsers.withExceptions(NotFoundException), "src/a.ts"),
       identifiedOf(
         apiary
           .GET("/orgs", {}, z.array(User))
           .handle(() => [])
-          .withErrors(NotFoundError, ConflictError),
+          .withExceptions(NotFoundException, ConflictException),
         "src/b.ts",
       ),
     ]);
@@ -588,73 +593,78 @@ describe("derive", () => {
     ]);
   });
 
-  it("rejects two errors of the build that share a code and differ", () => {
-    class Other extends apiary.error("not_found", 404, { title: "Nothing" }) {}
+  it("rejects two exceptions of the build that share a code and differ", () => {
+    class Other extends apiary.exception("not_found", 404, {
+      title: "Nothing",
+    }) {}
     const error = thrown(
       () =>
         document([
-          identifiedOf(listUsers.withErrors(NotFoundError), "src/a.ts"),
+          identifiedOf(listUsers.withExceptions(NotFoundException), "src/a.ts"),
           identifiedOf(
             apiary
               .GET("/orgs", {}, z.array(User))
               .handle(() => [])
-              .withErrors(Other),
+              .withExceptions(Other),
             "src/b.ts",
           ),
         ]),
       InvalidSourceError,
     );
     expect(error.issues).toEqual([
-      'src/b.ts: the error "not_found" differs from another error of the API that becomes the component `NotFoundProblem` — an error has one definition',
+      'src/b.ts: the exception "not_found" differs from another exception of the API that becomes the component `NotFoundProblem` — an exception has one definition',
     ]);
   });
 
-  it("rejects an error whose status is not from 400 to 599", () => {
-    class Fine extends apiary.error("fine", 200) {}
+  it("rejects an exception whose status is not from 400 to 599", () => {
+    class Fine extends apiary.exception("fine", 200) {}
     const error = thrown(
-      () => document([identifiedOf(listUsers.withErrors(Fine), "src/a.ts")]),
+      () =>
+        document([identifiedOf(listUsers.withExceptions(Fine), "src/a.ts")]),
       InvalidSourceError,
     );
     expect(error.issues).toEqual([
-      'src/a.ts: the error "fine" has the status 200, which is the success status of the endpoint',
+      'src/a.ts: the exception "fine" has the status 200, which is the success status of the endpoint',
     ]);
-    class Odd extends apiary.error("odd", 302) {}
+    class Odd extends apiary.exception("odd", 302) {}
     expect(
       thrown(
-        () => document([identifiedOf(listUsers.withErrors(Odd), "src/a.ts")]),
+        () =>
+          document([identifiedOf(listUsers.withExceptions(Odd), "src/a.ts")]),
         InvalidSourceError,
       ).issues,
     ).toEqual([
-      'src/a.ts: the error "odd" has the status 302, which is not from 400 to 599',
+      'src/a.ts: the exception "odd" has the status 302, which is not from 400 to 599',
     ]);
   });
 
   it("rejects an extension with the name of a member of the problem", () => {
-    class Sly extends apiary.error("sly", 409, {
+    class Sly extends apiary.exception("sly", 409, {
       extensions: z.object({ status: z.number(), detail: z.string() }),
     }) {}
     expect(
       thrown(
-        () => document([identifiedOf(listUsers.withErrors(Sly), "src/a.ts")]),
+        () =>
+          document([identifiedOf(listUsers.withExceptions(Sly), "src/a.ts")]),
         InvalidSourceError,
       ).issues,
     ).toEqual([
-      'src/a.ts: the extensions of the error "sly" cannot have the members `status`, `detail`',
+      'src/a.ts: the extensions of the exception "sly" cannot have the members `status`, `detail`',
     ]);
   });
 
-  it("rejects a member of withErrors that is no class of an error", () => {
+  it("rejects a member of withExceptions that is no class of an exception", () => {
     const old = { 404: z.object({ message: z.string() }) };
     expect(
       thrown(
         () =>
           document([
-            identifiedOf(listUsers.withErrors(old as never), "src/a.ts"),
+            identifiedOf(listUsers.withExceptions(old as never), "src/a.ts"),
           ]),
         InvalidSourceError,
       ).issues,
     ).toEqual([
-      "src/a.ts: `withErrors` takes the classes that `apiary.error` makes, such as `withErrors(NotFoundError)`",
+      "src/a.ts: `withExceptions` takes the classes that `apiary.exception` makes, such as `withExceptions(NotFoundException)`",
     ]);
   });
 
@@ -680,7 +690,7 @@ describe("derive", () => {
     const doc = document(
       [
         identifiedOf(
-          listUsers.withScopes("x").withErrors(ForbiddenError),
+          listUsers.withScopes("x").withExceptions(ForbiddenException),
           "src/a.ts",
         ),
       ],
@@ -789,7 +799,7 @@ describe("derive", () => {
             },
             User,
           )
-          .withErrors(UserNotFound)
+          .withExceptions(UserNotFound)
           .handle(() => ({ id: "", name: "" })),
         "src/a.ts",
       ),

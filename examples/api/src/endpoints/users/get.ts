@@ -2,7 +2,7 @@ import { apiary } from "open-apiary";
 import { z } from "zod";
 
 import { UsersContract } from "../../contracts/users";
-import { UserNotFound } from "../../errors/users";
+import { UserNotFound } from "../../exceptions/users";
 import { User } from "../../schemas";
 
 /** Returns one user. A missing user is a 404. */
@@ -18,7 +18,7 @@ export default apiary
     }
     return user;
   })
-  .withErrors(UserNotFound)
+  .withExceptions(UserNotFound)
   .withScopes("users:read")
   .withTags("users")
   .withSpec({ summary: "Get a user" });

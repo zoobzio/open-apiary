@@ -23,7 +23,7 @@ export interface RawInput {
 
 /**
  * The answer of a call: the status and the body. `headers` is set on the
- * answer of an error: its `content-type` is `application/problem+json`.
+ * answer that is a problem: its `content-type` is `application/problem+json`.
  */
 export interface Result<T> {
   status: number;
@@ -60,8 +60,8 @@ export interface Options {
 
   /**
    * The container of the services that a handler resolves with
-   * `ctx.resolve`. The core opens one scope of it for the call and disposes
-   * the scope after the handler. The core provides the log to a
+   * `ctx.resolve`. The core opens one lifetime of it for the call and disposes
+   * the lifetime after the handler. The core provides the log to a
    * container that lacks one. Without a container, a `ctx.resolve`
    * of any other contract throws `UnregisteredServiceError`.
    */
@@ -83,7 +83,7 @@ export interface ApiaryOptions extends Options {
 
   /**
    * Takes each error that `respond` answers with a 500 for: an error that
-   * is no `ApiaryError`, an `UndeclaredError` around one that the endpoint
+   * is no `ApiaryException`, an `UndeclaredExceptionError` around one that the endpoint
    * does not declare, or an `InvalidExtensionsError`. It is where a server
    * logs and traces. The default writes the error to the log of the API,
    * the service under `LogContract`, as an `errors.unhandled` entry. An
@@ -169,11 +169,11 @@ export interface Apiary<B extends Bundle = Bundle> {
 
   /**
    * Calls one endpoint and answers as HTTP does. A success is the status and
-   * the body of the endpoint. An error that the endpoint may answer with is
+   * the body of the endpoint. An exception that the endpoint may answer with is
    * its status and its problem details object, as RFC 9457 defines it: an
-   * error of `withErrors`, an invalid input, a request with no caller for an
+   * exception of `withExceptions`, an invalid input, a request with no caller for an
    * endpoint that requires one, or a caller without the scopes. The
-   * headers that the class of the error declares go with it.
+   * headers that the class of the exception declares go with it.
    * Any other error is a 500 with a problem that says nothing of the cause,
    * and goes to `onError`.
    *

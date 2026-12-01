@@ -193,6 +193,36 @@ describe("validateConfig", () => {
     expect(error.issues).toEqual(["`openapi` must be an object"]);
   });
 
+  it("takes a list of scopes", () => {
+    expect(() =>
+      validateConfig({ scopes: ["users:read", "users:write"] }, PROJECT),
+    ).not.toThrow();
+    expect(() => validateConfig({ scopes: [] }, PROJECT)).not.toThrow();
+  });
+
+  it("rejects scopes that are not a list of names", () => {
+    for (const scopes of ["users:read", ["users:read", ""], [1]]) {
+      const error = thrown(
+        () =>
+          validateConfig({ scopes: scopes as unknown as string[] }, PROJECT),
+        InvalidConfigError,
+      );
+      expect(error.issues).toEqual(["`scopes` must be a list of scope names"]);
+    }
+  });
+
+  it("rejects a scope that the list holds twice", () => {
+    const error = thrown(
+      () =>
+        validateConfig(
+          { scopes: ["users:read", "users:write", "users:read"] },
+          PROJECT,
+        ),
+      InvalidConfigError,
+    );
+    expect(error.issues).toEqual(['`scopes` lists "users:read" twice']);
+  });
+
   it("reports every problem at once", () => {
     const error = thrown(
       () =>
@@ -433,6 +463,57 @@ describe("validateSource", () => {
       "src/a.ts: the endpoint has scopes, but the config sets no `security` scheme",
     ]);
     expect(() => validateSource(found, secured, "/project")).not.toThrow();
+  });
+
+  it("rejects a scope that the scopes of the config do not list", () => {
+    const found = foundOf([
+      endpointOf(listUsers.withScopes("users:read", "users:raed"), "src/a.ts"),
+      endpointOf(getUser.withScopes("admin", "root"), "src/b.ts"),
+    ]);
+    const error = thrown(
+      () =>
+        validateSource(
+          found,
+          { ...secured, scopes: ["users:read"] },
+          "/project",
+        ),
+      InvalidSourceError,
+    );
+    expect(error.issues).toEqual([
+      'src/a.ts: the endpoint asks for "users:raed", but the `scopes` of the config does not list it',
+      'src/b.ts: the endpoint asks for "admin", "root", but the `scopes` of the config do not list them',
+    ]);
+  });
+
+  it("takes any scope when the config lists none, and each one that it lists", () => {
+    const found = foundOf([
+      endpointOf(listUsers.withScopes("users:read"), "src/a.ts"),
+      endpointOf(getUser, "src/b.ts"),
+    ]);
+    expect(() => validateSource(found, secured, "/project")).not.toThrow();
+    expect(() =>
+      validateSource(
+        found,
+        { ...secured, scopes: ["users:read", "users:write"] },
+        "/project",
+      ),
+    ).not.toThrow();
+  });
+
+  it("names the preset of an endpoint whose scope the config does not list", () => {
+    const found = foundOf([
+      {
+        ...endpointOf(listUsers.withScopes("clock:read"), "src/a.ts"),
+        preset: "@acme/preset",
+      },
+    ]);
+    const error = thrown(
+      () => validateSource(found, { ...secured, scopes: [] }, "/project"),
+      InvalidSourceError,
+    );
+    expect(error.issues).toEqual([
+      '@acme/preset (GET /users): the endpoint asks for "clock:read", but the `scopes` of the config does not list it',
+    ]);
   });
 
   it("rejects two routes that differ only in the name of a parameter", () => {

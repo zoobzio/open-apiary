@@ -12,12 +12,12 @@ import type { Options, OutputIssue, RawInput, Result } from "./types";
 import { makeContainer } from "@open-apiary/container";
 import {
   DEFINITION,
-  ForbiddenError,
-  InvalidInputError,
+  ForbiddenException,
+  InvalidInputException,
   LogContract,
   operationId,
   requiresCaller,
-  UnauthorizedError,
+  UnauthorizedException,
 } from "@open-apiary/schema";
 
 import { InvalidOutputError, UnhandledEndpointError } from "./error";
@@ -68,7 +68,7 @@ const issuesOf = (error: z.ZodError): OutputIssue[] =>
  * validator is left out of the result. The function parses every part before
  * it fails, so the error lists the issues of all of them.
  *
- * @throws InvalidInputError when a part fails its validator.
+ * @throws InvalidInputException when a part fails its validator.
  */
 export const parseInput = (
   validators: BodyValidators,
@@ -92,7 +92,7 @@ export const parseInput = (
     }
   }
   if (issues.length > 0) {
-    throw new InvalidInputError(
+    throw new InvalidInputException(
       { errors: issues },
       `the input is invalid —\n${issues.map((issue) => `  ${issue.in} ${issue.pointer}: ${issue.detail}`).join("\n")}`,
     );
@@ -104,8 +104,8 @@ export const parseInput = (
  * Calls one endpoint. The function checks that an endpoint that requires a
  * caller has one, checks the scopes of the caller, parses
  * each part of the input, runs the handler, and parses what the handler
- * returns with the output validator. The handler runs in one scope of the
- * container of the options: a scoped service that it resolves is built once
+ * returns with the output validator. The handler runs in one lifetime of the
+ * container of the options: a per-lifetime service that it resolves is built once
  * for the call, and disposed when the handler ends, whether it returns or
  * throws. The function holds no state: the endpoint is the
  * whole of what it needs, so a route that imports one endpoint loads nothing
@@ -123,14 +123,14 @@ export const parseInput = (
  * @param raw - The input, as the request carried it.
  * @param caller - Who calls, or `undefined` for a request with no caller.
  * @param options - The authorization function and the container.
- * @throws UnauthorizedError when the endpoint requires a caller and the
+ * @throws UnauthorizedException when the endpoint requires a caller and the
  * request has none.
- * @throws ForbiddenError when the caller lacks a scope of the endpoint.
- * @throws InvalidInputError when a part of the input fails its validator.
+ * @throws ForbiddenException when the caller lacks a scope of the endpoint.
+ * @throws InvalidInputException when a part of the input fails its validator.
  * @throws UnhandledEndpointError when the endpoint has no handler.
  * @throws InvalidOutputError when the handler returns a value that fails the
  * output validator.
- * @throws When a scoped service fails to dispose after a handler that
+ * @throws When a per-lifetime service fails to dispose after a handler that
  * returned.
  */
 export const invoke = async <E extends AnyEndpoint>(
@@ -144,13 +144,13 @@ export const invoke = async <E extends AnyEndpoint>(
 
   if (caller === undefined) {
     if (requiresCaller(definition)) {
-      throw new UnauthorizedError({}, "the request has no caller");
+      throw new UnauthorizedException({}, "the request has no caller");
     }
   } else if (
     definition.scopes.length > 0 &&
     !authorize(caller, definition.scopes)
   ) {
-    throw new ForbiddenError(
+    throw new ForbiddenException(
       { scopes: [...definition.scopes] },
       `the caller lacks a scope of: ${definition.scopes.join(", ")}`,
     );
@@ -162,21 +162,21 @@ export const invoke = async <E extends AnyEndpoint>(
     throw new UnhandledEndpointError(id);
   }
   const container = withBase(options.container ?? EMPTY);
-  const scope = container.scope({
+  const lifetime = container.lifetime({
     caller,
     endpoint: { id, method: definition.method, route: definition.route },
     log: container.root.resolve(LogContract),
   });
   let body: unknown;
   try {
-    body = await definition.handler(scope.context, input);
+    body = await definition.handler(lifetime.context, input);
   } catch (error) {
     // The error of the handler is the answer of the call. An error of a
     // dispose after it would hide it.
-    await scope.dispose().catch(() => undefined);
+    await lifetime.dispose().catch(() => undefined);
     throw error;
   }
-  await scope.dispose();
+  await lifetime.dispose();
 
   const output = definition.output.safeParse(body);
   if (!output.success) {

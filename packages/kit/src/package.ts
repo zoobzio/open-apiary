@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import {
   CONTRACTS,
-  ERRORS,
+  EXCEPTIONS,
   MANIFEST,
   OPENAPI,
   ROUTES,
@@ -24,7 +24,7 @@ const moduleOf = (out: string, name: string) => ({
 /**
  * The `exports` of the `package.json` of a build: one entry for each file
  * that the build writes and a consumer imports. The bundle is `.`, a route
- * module is `./routes/<id>`, and the contracts, the services, the errors, and the
+ * module is `./routes/<id>`, and the contracts, the services, the exceptions, and the
  * types are there when the build has them.
  *
  * @param kit - The validated build.
@@ -41,7 +41,7 @@ export const exportsOf = (kit: Kit): Record<string, unknown> => {
       [`./${SERVICES}`]: moduleOf(out, SERVICES),
     }),
     ...(kit.raises !== undefined && {
-      [`./${ERRORS}`]: moduleOf(out, ERRORS),
+      [`./${EXCEPTIONS}`]: moduleOf(out, EXCEPTIONS),
     }),
     ...(kit.typed === true && { [`./${TYPES}`]: moduleOf(out, TYPES) }),
     [`./${MANIFEST}`]: `${out}/${MANIFEST}`,

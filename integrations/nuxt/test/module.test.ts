@@ -10,6 +10,14 @@ const kit = vi.hoisted(() => ({
   addServerHandler: vi.fn(),
   addServerTemplate: vi.fn(),
   createResolver: vi.fn(() => ({ resolve: (p: string) => `/resolved/${p}` })),
+  resolveAlias: vi.fn((path: string, alias: Record<string, string>) => {
+    for (const [key, to] of Object.entries(alias)) {
+      if (path === key || path.startsWith(`${key}/`)) {
+        return `${to}${path.slice(key.length)}`;
+      }
+    }
+    return path;
+  }),
 }));
 
 vi.mock("@nuxt/kit", () => ({
@@ -107,7 +115,7 @@ install("@acme/broken", {
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 /** A stand-in for the Nuxt instance. The module reads the root of the app. */
-const nuxt = { options: { rootDir: ROOT } };
+const nuxt = { options: { rootDir: ROOT, alias: { "~~": ROOT } } };
 
 /** The registered server template with the filename, or `undefined`. */
 const template = (filename: string) => {
@@ -196,6 +204,8 @@ describe("engineSource", () => {
       [
         'import { makeApiary } from "/rt/engine";',
         "",
+        "export const options = {};",
+        "",
         "export const apiary = makeApiary({",
         "  endpoints: {",
         '    "getUsersById": {',
@@ -208,7 +218,7 @@ describe("engineSource", () => {
         '      load: () => import("@acme/api/routes/getUsersById"),',
         "    },",
         "  },",
-        "});",
+        "}, options);",
         "",
       ].join("\n"),
     );
@@ -221,11 +231,13 @@ describe("engineSource", () => {
         'import { makeApiary } from "/rt/engine";',
         'import shipped from "@acme/api/services";',
         "",
+        "export const options = {};",
+        "",
         "export const apiary = makeApiary({",
         "  endpoints: {",
         "  },",
         "  services: shipped,",
-        "});",
+        "}, options);",
         "",
       ].join("\n"),
     );
@@ -251,12 +263,14 @@ describe("engineSource", () => {
         'import { makeApiary } from "/rt/engine";',
         'import shipped from "@acme/api/services";',
         "",
+        "export const options = {};",
+        "",
         "export const apiary = makeApiary({",
         "  endpoints: {",
         "  },",
         "  services: shipped,",
         '  contracts: ["clock","users"],',
-        "});",
+        "}, options);",
         "",
         "apiary.check();",
         "",
@@ -267,7 +281,26 @@ describe("engineSource", () => {
   it("makes a service with no endpoints for an empty manifest", () => {
     expect(
       engineSource({ endpoints: [] }, "@acme/api", "/rt/engine"),
-    ).toContain("makeApiary({\n  endpoints: {\n  },\n});");
+    ).toContain("makeApiary({\n  endpoints: {\n  },\n}, options);");
+  });
+
+  it("takes the options from the server file of the app, when it has one", () => {
+    expect(
+      engineSource({ endpoints: [] }, "@acme/api", "/rt/engine", "/app/apiary"),
+    ).toBe(
+      [
+        'import { makeApiary } from "/rt/engine";',
+        'import server from "/app/apiary";',
+        "",
+        "export const options = server;",
+        "",
+        "export const apiary = makeApiary({",
+        "  endpoints: {",
+        "  },",
+        "}, options);",
+        "",
+      ].join("\n"),
+    );
   });
 });
 
@@ -276,9 +309,9 @@ describe("routeSource", () => {
     expect(routeSource("getHealth", "/rt/route")).toBe(
       [
         'import { defineApiaryRoute } from "/rt/route";',
-        'import { apiary } from "#open-apiary/engine";',
+        'import { apiary, options } from "#open-apiary/engine";',
         "",
-        'export default defineApiaryRoute(apiary, "getHealth");',
+        'export default defineApiaryRoute(apiary, "getHealth", options);',
         "",
       ].join("\n"),
     );
@@ -286,7 +319,7 @@ describe("routeSource", () => {
 
   it("escapes the id", () => {
     expect(routeSource('a"b', "/rt/route")).toContain(
-      'defineApiaryRoute(apiary, "a\\"b");',
+      'defineApiaryRoute(apiary, "a\\"b", options);',
     );
   });
 });
@@ -365,6 +398,30 @@ describe("the module", () => {
     expect(template("#open-apiary/engine")!.getContents()).toBe(
       engineSource(MANIFEST, "@acme/api", "/resolved/./runtime/engine"),
     );
+  });
+
+  it("hands the server file of the app to the service, from an alias or from the root", () => {
+    for (const server of ["~~/server/apiary", "server/apiary"]) {
+      vi.clearAllMocks();
+      mod.setup({ package: "@acme/api", server }, nuxt);
+      expect(template("#open-apiary/engine")!.getContents()).toBe(
+        engineSource(
+          MANIFEST,
+          "@acme/api",
+          "/resolved/./runtime/engine",
+          join(ROOT, "server", "apiary"),
+        ),
+      );
+    }
+  });
+
+  it("rejects a server file that is not a path", () => {
+    for (const server of ["", 1 as unknown as string]) {
+      expect(() => mod.setup({ package: "@acme/api", server }, nuxt)).toThrow(
+        /`server` names the file/,
+      );
+    }
+    expect(kit.addServerHandler).not.toHaveBeenCalled();
   });
 
   it("imports the package in the module of the service alone", () => {

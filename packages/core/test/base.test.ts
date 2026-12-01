@@ -4,7 +4,7 @@ import { CaptiveServiceError, makeContainer } from "@open-apiary/container";
 import {
   apiary as define,
   LogContract,
-  NotFoundError,
+  NotFoundException,
   Service,
 } from "@open-apiary/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,17 +45,17 @@ class LoudGreeter extends Service implements Greeter {
   greet(name: string): string {
     if (name === "nobody") {
       this.log.warn("refused", { name });
-      throw new NotFoundError("no such name");
+      throw new NotFoundException("no such name");
     }
     this.log.info("greeted", { name });
     return `HELLO ${name}`;
   }
 }
 
-/** A scoped service, which reads the call from its context. */
+/** A per-lifetime service, which reads the call from its context. */
 class CallGreeter extends Service<Context> implements Greeter {
   static readonly contract = Greeter;
-  static readonly scoped = true;
+  static readonly perLifetime = true;
   greet(name: string): string {
     this.log.info("greeted", { name, endpoint: this.ctx.endpoint.id });
     return `hello ${name}`;
@@ -65,7 +65,7 @@ class CallGreeter extends Service<Context> implements Greeter {
 const greet = define
   .GET("/greet/{name}", { path: z.object({ name: z.string() }) }, z.string())
   .handle((ctx, input) => ctx.resolve(Greeter).greet(input.path.name))
-  .withErrors(NotFoundError);
+  .withExceptions(NotFoundException);
 
 const over = (...services: NonNullable<Bundle["services"]>) =>
   makeApiary({
@@ -117,7 +117,7 @@ describe("the log of an API", () => {
     ]);
   });
 
-  it("answers with the error that a service throws", async () => {
+  it("answers with the exception that a service throws", async () => {
     const apiary = over(MemoryLog, LoudGreeter);
     const result = await apiary.respond(
       "getGreet",
@@ -158,7 +158,7 @@ describe("the log of an API", () => {
     ]);
   });
 
-  it("reaches the log from a scoped service", async () => {
+  it("reaches the log from a per-lifetime service", async () => {
     const apiary = over(MemoryLog, CallGreeter);
     await apiary.invoke("getGreet", { path: { name: "ada" } }, anonymous);
     expect(entries[0]?.data).toEqual({
@@ -167,11 +167,11 @@ describe("the log of an API", () => {
     });
   });
 
-  it("refuses a scoped log to a singleton", async () => {
-    class ScopedLog extends MemoryLog {
-      static readonly scoped = true;
+  it("refuses a per-lifetime log to a singleton", async () => {
+    class LifetimeLog extends MemoryLog {
+      static readonly perLifetime = true;
     }
-    const apiary = over(ScopedLog, LoudGreeter);
+    const apiary = over(LifetimeLog, LoudGreeter);
     await expect(
       apiary.invoke("getGreet", { path: { name: "ada" } }, anonymous),
     ).rejects.toThrow(CaptiveServiceError);

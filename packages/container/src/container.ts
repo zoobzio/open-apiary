@@ -2,7 +2,7 @@ import type {
   Container,
   Contract,
   Resolver,
-  Scope,
+  Lifetime,
   ServiceClass,
 } from "./types";
 
@@ -12,7 +12,7 @@ import {
   DuplicateServiceError,
   UnregisteredServiceError,
 } from "./error";
-import { ScopeService } from "./scope";
+import { LifetimeService } from "./lifetime";
 import { build, release } from "./utils";
 
 /**
@@ -58,7 +58,7 @@ export class ContainerService<
 
   /**
    * The resolver of the singletons. A singleton takes it in its constructor,
-   * so it reaches no scope.
+   * so it reaches no lifetime.
    */
   readonly root: Resolver = {
     resolve: <T>(contract: Contract<T>): T => {
@@ -67,7 +67,7 @@ export class ContainerService<
       }
       const { key } = contract;
       const service = this.classOf(key);
-      if (service.scoped === true) {
+      if (service.perLifetime === true) {
         throw new CaptiveServiceError(key);
       }
       if (!this.singletons.has(key)) {
@@ -114,8 +114,8 @@ export class ContainerService<
   has = (contract: Contract<unknown>): boolean =>
     this.services.has(contract.key) || this.defaults.has(contract.key);
 
-  scope = (base: Omit<C, keyof Resolver>): Scope<C> =>
-    new ScopeService(this, base);
+  lifetime = (base: Omit<C, keyof Resolver>): Lifetime<C> =>
+    new LifetimeService(this, base);
 
   dispose = async (): Promise<void> => {
     this.closed = true;
