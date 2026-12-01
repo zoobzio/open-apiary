@@ -46,7 +46,7 @@ export const mockBundle = <E extends { readonly [id: string]: AnyEndpoint }>(
 };
 
 /**
- * Makes an `Apiary` service over endpoints, with no build: `makeApiary` over
+ * Makes an `Apiary` engine over endpoints, with no build: `makeApiary` over
  * the bundle that {@link mockBundle} makes. Each key is the operation id.
  *
  * ```ts

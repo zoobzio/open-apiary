@@ -198,7 +198,7 @@ describe("routesOf", () => {
 });
 
 describe("engineSource", () => {
-  it("makes one service over the data and the route module of each endpoint", () => {
+  it("makes one engine over the data and the route module of each endpoint", () => {
     const one: Manifest = { endpoints: [MANIFEST.endpoints[1]!] };
     expect(engineSource(one, "@acme/api", "/rt/engine")).toBe(
       [
@@ -224,19 +224,19 @@ describe("engineSource", () => {
     );
   });
 
-  it("hands over the services module of a package whose manifest lists services", () => {
-    const shipped: Manifest = { endpoints: [], services: ["clock"] };
+  it("hands over the providers module of a package whose manifest lists providers", () => {
+    const shipped: Manifest = { endpoints: [], providers: ["clock"] };
     expect(engineSource(shipped, "@acme/api", "/rt/engine")).toBe(
       [
         'import { makeApiary } from "/rt/engine";',
-        'import shipped from "@acme/api/services";',
+        'import shipped from "@acme/api/providers";',
         "",
         "export const options = {};",
         "",
         "export const apiary = makeApiary({",
         "  endpoints: {",
         "  },",
-        "  services: shipped,",
+        "  providers: shipped,",
         "}, options);",
         "",
       ].join("\n"),
@@ -255,20 +255,20 @@ describe("engineSource", () => {
   it("hands over the keys of the contracts, and checks that a class fills each one", () => {
     const declared: Manifest = {
       endpoints: [],
-      services: ["clock"],
+      providers: ["clock"],
       contracts: ["clock", "users"],
     };
     expect(engineSource(declared, "@acme/api", "/rt/engine")).toBe(
       [
         'import { makeApiary } from "/rt/engine";',
-        'import shipped from "@acme/api/services";',
+        'import shipped from "@acme/api/providers";',
         "",
         "export const options = {};",
         "",
         "export const apiary = makeApiary({",
         "  endpoints: {",
         "  },",
-        "  services: shipped,",
+        "  providers: shipped,",
         '  contracts: ["clock","users"],',
         "}, options);",
         "",
@@ -278,7 +278,7 @@ describe("engineSource", () => {
     );
   });
 
-  it("makes a service with no endpoints for an empty manifest", () => {
+  it("makes an engine with no endpoints for an empty manifest", () => {
     expect(
       engineSource({ endpoints: [] }, "@acme/api", "/rt/engine"),
     ).toContain("makeApiary({\n  endpoints: {\n  },\n}, options);");
@@ -305,7 +305,7 @@ describe("engineSource", () => {
 });
 
 describe("routeSource", () => {
-  it("takes the service and makes the handler of one endpoint", () => {
+  it("takes the engine and makes the handler of one endpoint", () => {
     expect(routeSource("getHealth", "/rt/route")).toBe(
       [
         'import { defineApiaryRoute } from "/rt/route";',
@@ -384,7 +384,7 @@ describe("the module", () => {
     }
   });
 
-  it("writes one virtual module for each route, over the service", () => {
+  it("writes one virtual module for each route, over the engine", () => {
     mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
     for (const id of ["getHealth", "getUsersById", "postUsers"]) {
       expect(template(`#open-apiary/routes/${id}.mjs`)!.getContents()).toBe(
@@ -393,14 +393,14 @@ describe("the module", () => {
     }
   });
 
-  it("writes one virtual module for the service, over the manifest", () => {
+  it("writes one virtual module for the engine, over the manifest", () => {
     mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
     expect(template("#open-apiary/engine")!.getContents()).toBe(
       engineSource(MANIFEST, "@acme/api", "/resolved/./runtime/engine"),
     );
   });
 
-  it("hands the server file of the app to the service, from an alias or from the root", () => {
+  it("hands the server file of the app to the engine, from an alias or from the root", () => {
     for (const server of ["~~/server/apiary", "server/apiary"]) {
       vi.clearAllMocks();
       mod.setup({ package: "@acme/api", server }, nuxt);
@@ -424,7 +424,7 @@ describe("the module", () => {
     expect(kit.addServerHandler).not.toHaveBeenCalled();
   });
 
-  it("imports the package in the module of the service alone", () => {
+  it("imports the package in the module of the engine alone", () => {
     mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
     const importing = kit.addServerTemplate.mock.calls
       .map((call): { filename: string; getContents: () => string } => call[0])

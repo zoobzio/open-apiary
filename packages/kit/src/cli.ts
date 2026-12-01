@@ -8,13 +8,13 @@ Builds the API of the project. The source directory, ./src by default, has
 a fixed layout:
 
   endpoints/   one endpoint in each file, as its default export
-  services/    one service class in each file, as its default export
-  contracts/   the contracts of the services, as named exports
+  providers/   one provider class in each file, as its default export
+  contracts/   the contracts of the providers, as named exports
   exceptions/  the exception classes of the API, as named exports
   types/       the interfaces of the contracts
 
 The build writes one module for each route, the manifest, the OpenAPI
-document, and the contracts, the services, the exceptions, and the types to the output
+document, and the contracts, the providers, the exceptions, and the types to the output
 directory. apiary.config.ts is optional: it names the presets and sets the
 document.
 

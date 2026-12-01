@@ -2,7 +2,7 @@ import type {
   Found,
   FoundContracts,
   FoundExceptions,
-  FoundService,
+  FoundProvider,
 } from "./types";
 
 import { readdir } from "node:fs/promises";
@@ -12,7 +12,7 @@ import {
   isContract,
   isEndpoint,
   isExceptionClass,
-  isService,
+  isProvider,
   DEFINITION,
 } from "@open-apiary/schema";
 import { createJiti } from "jiti";
@@ -131,30 +131,30 @@ export const scan = async (dir: string, root: string = dir): Promise<Found> => {
 };
 
 /**
- * Imports every file under the services directory. The default export of
- * each one is a service: a class whose static `contract` is the contract
+ * Imports every file under the providers directory. The default export of
+ * each one is a provider: a class whose static `contract` is the contract
  * that it fills.
  *
- * @param dir - The absolute services directory.
+ * @param dir - The absolute providers directory.
  * @param root - The absolute project root. Issues name files relative to it.
- * @returns The services, in path order.
+ * @returns The providers, in path order.
  * @throws InvalidSourceError when the default export of a file is not a
- * service, or when two files fill one contract.
+ * provider, or when two files fill one contract.
  */
-export const scanServices = async (
+export const scanProviders = async (
   dir: string,
   root: string = dir,
-): Promise<FoundService[]> => {
+): Promise<FoundProvider[]> => {
   const jiti = importer();
-  const found: FoundService[] = [];
+  const found: FoundProvider[] = [];
   const holders = new Map<string, string>();
   const issues: string[] = [];
   for (const file of await walk(dir)) {
     const where = relative(root, file);
     const value = await jiti.import<unknown>(file, { default: true });
-    if (!isService(value)) {
+    if (!isProvider(value)) {
       issues.push(
-        `${where}: the default export is not a service — export a class with \`static readonly contract\`, or start the name of a helper with "_"`,
+        `${where}: the default export is not a provider — export a class with \`static readonly contract\`, or start the name of a helper with "_"`,
       );
       continue;
     }

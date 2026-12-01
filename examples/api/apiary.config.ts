@@ -2,7 +2,7 @@ import { defineConfig } from "@open-apiary/kit";
 
 /**
  * The build of the API. The config names no file: the build takes the
- * endpoints, the services, the contracts, and the types from the layout of
+ * endpoints, the providers, the contracts, and the types from the layout of
  * `src/`, and writes them to `.dist/` with the manifest and the OpenAPI
  * document. The scopes of an endpoint bind to the `bearer` scheme, and the
  * build fails for an endpoint that asks for a scope outside `scopes`.

@@ -7,7 +7,7 @@ import {
   scan,
   scanContracts,
   scanExceptions,
-  scanServices,
+  scanProviders,
   walk,
 } from "../src/scan";
 import { ENDPOINTS, PROJECT, SOURCE, STRAYS } from "./helpers";
@@ -89,20 +89,20 @@ describe("scan", () => {
   });
 });
 
-describe("scanServices", () => {
+describe("scanProviders", () => {
   it("takes the class of each file, with the key of its contract", async () => {
-    expect(await scanServices(join(SOURCE, "services"), PROJECT)).toEqual([
-      { file: join(SOURCE, "services", "clock.ts"), key: "clock" },
+    expect(await scanProviders(join(SOURCE, "providers"), PROJECT)).toEqual([
+      { file: join(SOURCE, "providers", "clock.ts"), key: "clock" },
     ]);
   });
 
   it("rejects a file whose default export names no contract, and a second class for a contract", async () => {
     const issues = await rejected(
-      scanServices(join(STRAYS, "src", "services"), STRAYS),
+      scanProviders(join(STRAYS, "src", "providers"), STRAYS),
     );
     expect(issues).toEqual([
-      `${join("src", "services", "bare.ts")}: the default export is not a service — export a class with \`static readonly contract\`, or start the name of a helper with "_"`,
-      `${join("src", "services", "postman.ts")}: the contract "mailer" is also filled by ${join("src", "services", "mailer.ts")}`,
+      `${join("src", "providers", "bare.ts")}: the default export is not a provider — export a class with \`static readonly contract\`, or start the name of a helper with "_"`,
+      `${join("src", "providers", "postman.ts")}: the contract "mailer" is also filled by ${join("src", "providers", "mailer.ts")}`,
     ]);
   });
 });

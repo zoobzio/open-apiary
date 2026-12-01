@@ -90,9 +90,9 @@ describe("build", () => {
       "index.mjs",
       "manifest.json",
       "openapi.json",
+      "providers.d.mts",
+      "providers.mjs",
       ...IDS.flatMap((id) => [`routes/${id}.d.mts`, `routes/${id}.mjs`]),
-      "services.d.mts",
-      "services.mjs",
       "types.d.mts",
       "types.mjs",
     ]);
@@ -144,10 +144,10 @@ describe("build", () => {
 
   it("keeps the endpoints out of the bundle: each loader is a dynamic import of a route module", async () => {
     const source = await readFile(join(DIST, "index.mjs"), "utf8");
-    // The one static import is the list of the service classes.
+    // The one static import is the list of the provider classes.
     const imports = source.match(/^import .*$/gm) ?? [];
     expect(imports).toHaveLength(1);
-    expect(imports[0]).toContain("services");
+    expect(imports[0]).toContain("providers");
     for (const id of IDS) {
       expect(source).toContain(`import("./routes/${id}.mjs")`);
     }
@@ -173,11 +173,11 @@ describe("build", () => {
     expect(health).not.toContain(`from "${chunk}"`);
   });
 
-  it("writes the contracts, the services, and the types of the source", async () => {
+  it("writes the contracts, the providers, and the types of the source", async () => {
     const manifest = JSON.parse(
       await readFile(join(DIST, "manifest.json"), "utf8"),
     );
-    expect(manifest.services).toEqual(["clock"]);
+    expect(manifest.providers).toEqual(["clock"]);
     expect(manifest.contracts).toEqual(["clock"]);
     expect(manifest.types).toBe(true);
 
@@ -188,9 +188,9 @@ describe("build", () => {
 
     const { default: bundle } = await load(join(DIST, "index.mjs"));
     expect(bundle.contracts).toEqual(["clock"]);
-    expect(bundle.services).toHaveLength(1);
-    expect(bundle.services?.[0]?.contract.key).toBe("clock");
-    expect(bundle.services?.[0]?.name).toBe("SystemClock");
+    expect(bundle.providers).toHaveLength(1);
+    expect(bundle.providers?.[0]?.contract.key).toBe("clock");
+    expect(bundle.providers?.[0]?.name).toBe("SystemClock");
 
     const types = await readFile(join(DIST, "types.d.mts"), "utf8");
     expect(types).toMatch(/export type \{ Clock \}/);
@@ -311,8 +311,8 @@ describe("build", () => {
         "./.dist/routes/*.d.mts",
         "./.dist/contracts.d.mts",
         "./.dist/contracts.mjs",
-        "./.dist/services.d.mts",
-        "./.dist/services.mjs",
+        "./.dist/providers.d.mts",
+        "./.dist/providers.mjs",
         "./.dist/types.d.mts",
         "./.dist/types.mjs",
         "./.dist/openapi.json",

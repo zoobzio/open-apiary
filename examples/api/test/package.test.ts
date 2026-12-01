@@ -6,16 +6,16 @@ import { generate, manifest as manifestOf } from "@open-apiary/kit";
 import { mockCaller } from "@open-apiary/testing";
 import type { Context } from "open-apiary";
 import type {
-  Audit as AuditService,
-  Clock as ClockService,
-  Users as UsersService,
+  Audit as AuditProvider,
+  Clock as ClockProvider,
+  Users as UsersProvider,
 } from "../.dist/types.mjs";
 
 import {
   ApiaryException,
   ForbiddenException,
   UnauthorizedException,
-  UnregisteredServiceError,
+  UnregisteredProviderError,
   invoke as call,
   isEndpoint,
   makeApiary,
@@ -53,10 +53,10 @@ const IDS = [
 ];
 
 /** A user, as the directory holds it. */
-type User = ReturnType<UsersService["create"]>;
+type User = ReturnType<UsersProvider["create"]>;
 
 /** The directory of the tests, in memory. */
-class FakeUsers implements UsersService {
+class FakeUsers implements UsersProvider {
   private readonly users = new Map<string, User>();
   list = (): User[] => [...this.users.values()];
   find = (id: string): User | undefined => this.users.get(id);
@@ -76,7 +76,7 @@ class FakeUsers implements UsersService {
 const notes: string[] = [];
 
 /** The audit trail of one call of the tests. */
-class FakeAudit implements AuditService {
+class FakeAudit implements AuditProvider {
   static readonly perLifetime = true;
   constructor(private readonly ctx: Context) {}
   note(action: string): void {
@@ -85,14 +85,14 @@ class FakeAudit implements AuditService {
 }
 
 /** The clock of the tests: one fixed time. */
-class FakeClock implements ClockService {
+class FakeClock implements ClockProvider {
   now = (): Date => new Date("2020-01-01T00:00:00.000Z");
 }
 
 /**
  * The container of the tests, with a fake under each contract that a route
  * of the tests resolves. A test registers a class by hand: an API fills its
- * contracts with the classes under its `services/`. The clock is a contract
+ * contracts with the classes under its `providers/`. The clock is a contract
  * of the preset.
  */
 const container = makeContainer<Context>()
@@ -100,7 +100,7 @@ const container = makeContainer<Context>()
   .register(Audit, FakeAudit)
   .register(Clock, FakeClock);
 
-/** Calls one endpoint with the services of the tests. */
+/** Calls one endpoint with the providers of the tests. */
 const invoke = ((endpoint, raw, caller) =>
   call(endpoint, raw, caller, { container })) as typeof call;
 
@@ -154,10 +154,10 @@ describe("the built package", () => {
 
   it("loads no endpoint with the bundle: each loader imports its route module", async () => {
     const source = await readFile(`${DIST}index.mjs`, "utf8");
-    // The one import of the bundle is the services module.
+    // The one import of the bundle is the providers module.
     const imports = source.match(/^import .*$/gm) ?? [];
     expect(imports).toHaveLength(1);
-    expect(imports[0]).toContain("services");
+    expect(imports[0]).toContain("providers");
     for (const id of IDS) {
       expect(source).toContain(`import("./routes/${id}.mjs")`);
     }
@@ -179,7 +179,7 @@ describe("the built package", () => {
     expect(contracts).toContain(`from "./${chunk}"`);
   });
 
-  it("exports the contracts of the services, by their keys", () => {
+  it("exports the contracts of the providers, by their keys", () => {
     expect(pkg.exports["./contracts"].import).toBe("./.dist/contracts.mjs");
     expect(Users.key).toBe("users");
     expect(Audit.key).toBe("audit");
@@ -196,7 +196,7 @@ describe("the built package", () => {
   });
 
   it("ships a class for every contract, so a server registers none", async () => {
-    expect(manifest.services).toEqual(manifest.contracts);
+    expect(manifest.providers).toEqual(manifest.contracts);
     const api = makeApiary(bundle);
     expect(() => api.check()).not.toThrow();
     const writer = mockCaller(["users:write"], { subject: "writer" });
@@ -212,10 +212,10 @@ describe("the built package", () => {
   });
 
   it("exports the interfaces of the contracts as types", () => {
-    expectTypeOf<UsersService["find"]>().returns.toEqualTypeOf<
+    expectTypeOf<UsersProvider["find"]>().returns.toEqualTypeOf<
       User | undefined
     >();
-    expectTypeOf<ClockService["now"]>().returns.toEqualTypeOf<Date>();
+    expectTypeOf<ClockProvider["now"]>().returns.toEqualTypeOf<Date>();
   });
 });
 
@@ -235,9 +235,12 @@ describe("the preset", () => {
     expect(manifest.contracts).toContain("clock");
   });
 
-  it("ships its service in the bundle, before those of the package", () => {
+  it("ships its provider in the bundle, before those of the package", () => {
     expect(
-      bundle.services.map((service) => [service.contract.key, service.name]),
+      bundle.providers.map((provider) => [
+        provider.contract.key,
+        provider.name,
+      ]),
     ).toEqual([
       ["clock", "SystemClock"],
       ["audit", "RequestAudit"],
@@ -404,9 +407,9 @@ describe("the routes", () => {
     expect(notes).toEqual([`writer: created ${userId}`]);
   });
 
-  it("fails a call of a route alone, with no container of services", async () => {
+  it("fails a call of a route alone, with no container of providers", async () => {
     await expect(call(await route("getUsers"), {}, reader)).rejects.toThrow(
-      UnregisteredServiceError,
+      UnregisteredProviderError,
     );
   });
 

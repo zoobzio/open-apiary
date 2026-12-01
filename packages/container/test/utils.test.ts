@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CircularServiceError } from "../src";
+import { CircularProviderError } from "../src";
 import { build, disposable, release } from "../src/utils";
 
 describe("disposable", () => {
@@ -39,7 +39,7 @@ describe("build", () => {
 
   it("throws the cycle for a key on the stack", () => {
     expect(() => build(["a", "b", "c"], "b", () => 0)).toThrow(
-      CircularServiceError,
+      CircularProviderError,
     );
     expect(() => build(["a", "b", "c"], "b", () => 0)).toThrow("b → c → b");
   });

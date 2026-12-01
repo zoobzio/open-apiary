@@ -1,6 +1,6 @@
 import type { Disposal } from "./types";
 
-import { CircularServiceError } from "./error";
+import { CircularProviderError } from "./error";
 
 /** Whether a value has a disposal hook. */
 export const disposable = (value: unknown): value is Required<Disposal> =>
@@ -10,7 +10,7 @@ export const disposable = (value: unknown): value is Required<Disposal> =>
 
 /**
  * Disposes the instances of a map, the last one built first, and empties the
- * map. A service is built after the services that it resolved in its
+ * map. A provider is built after the providers that it resolved in its
  * constructor, so it is disposed before them. Every instance is disposed
  * even when one fails.
  *
@@ -37,22 +37,22 @@ export const release = async (
     throw errors[0];
   }
   if (errors.length > 1) {
-    throw new AggregateError(errors, "several services failed to dispose");
+    throw new AggregateError(errors, "several providers failed to dispose");
   }
 };
 
 /**
- * Builds one service. `stack` holds the keys of the services under
- * construction, so a service that needs itself is an error and not an
+ * Builds one provider. `stack` holds the keys of the providers under
+ * construction, so a provider that needs itself is an error and not an
  * endless recursion. The key leaves the stack when `make` ends, whether it
  * returns or throws.
  *
- * @throws CircularServiceError when the key is on the stack already.
+ * @throws CircularProviderError when the key is on the stack already.
  */
 export const build = <T>(stack: string[], key: string, make: () => T): T => {
   const at = stack.indexOf(key);
   if (at !== -1) {
-    throw new CircularServiceError([...stack.slice(at), key]);
+    throw new CircularProviderError([...stack.slice(at), key]);
   }
   stack.push(key);
   try {

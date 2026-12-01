@@ -2,7 +2,7 @@ import { defineConfig } from "@open-apiary/kit";
 
 /**
  * The build of the preset. It is an API package as any other: an API that
- * lists it under `presets` gets its endpoint, its contract, its service,
+ * lists it under `presets` gets its endpoint, its contract, its provider,
  * and its types. The config names no file: the build takes them from the
  * layout of `src/`.
  */

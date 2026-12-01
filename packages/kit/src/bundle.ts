@@ -4,21 +4,21 @@ import { join } from "node:path";
 
 import { build as obuild } from "obuild";
 
-import { CONTRACTS, EXCEPTIONS, SERVICES, TYPES } from "./constant";
+import { CONTRACTS, EXCEPTIONS, PROVIDERS, TYPES } from "./constant";
 import {
   contractsPath,
   exceptionsPath,
   entryPath,
   routeFile,
   routeName,
-  servicesPath,
+  providersPath,
   typesPath,
 } from "./emit";
 
 /**
  * The inputs of the bundler, by output name. `index` is the entry module.
  * `routes/<id>` is the source file of one endpoint, or the stub of an
- * endpoint that is a named export or that comes from a preset. `contracts`, `services`, `exceptions`, and `types` are the
+ * endpoint that is a named export or that comes from a preset. `contracts`, `providers`, `exceptions`, and `types` are the
  * generated modules of each.
  */
 export const inputs = (kit: Kit): { [name: string]: string } => {
@@ -32,7 +32,7 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
     map[CONTRACTS] = join(kit.root, contractsPath());
   }
   if (kit.provides !== undefined) {
-    map[SERVICES] = join(kit.root, servicesPath());
+    map[PROVIDERS] = join(kit.root, providersPath());
   }
   if (kit.raises !== undefined) {
     map[EXCEPTIONS] = join(kit.root, exceptionsPath());
@@ -51,9 +51,9 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
  *   dynamic import for each route module.
  * - `routes/<id>.mjs`, one module for each endpoint. Its default export is
  *   the endpoint.
- * - `contracts.mjs`, the contracts of the services, when the source or a
+ * - `contracts.mjs`, the contracts of the providers, when the source or a
  *   preset has some. A later layer imports them to fill or to resolve one.
- * - `services.mjs`, the list of the service classes, when the source or a
+ * - `providers.mjs`, the list of the provider classes, when the source or a
  *   preset has some. The bundle imports it.
  * - `exceptions.mjs`, the exception classes, when the source or a preset has
  *   some. A later layer imports them to throw or to declare one.

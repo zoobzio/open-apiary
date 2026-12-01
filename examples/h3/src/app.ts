@@ -12,10 +12,10 @@ import { callerOf } from "./auth.ts";
 export const BASE = "/api";
 
 /**
- * The service of the API, over the bundle and the document of the package.
+ * The engine of the API, over the bundle and the document of the package.
  * It loads the module of an endpoint at the first request to its route.
  *
- * The server registers no service. The package holds the classes of the API
+ * The server registers no provider. The package holds the classes of the API
  * and of its presets, and the bundle carries them: the user directory, the
  * audit trail, and the clock of the preset.
  */
@@ -23,7 +23,7 @@ export const apiary = makeApiary(bundle, { document, challenge: "Bearer" });
 
 /**
  * Makes the app. The API package is the whole of the API: this file only
- * hosts it. The router has one route for each endpoint of the service, and
+ * hosts it. The router has one route for each endpoint of the engine, and
  * fails here if a contract of the API has no class. With
  * the document, it also serves `/api/openapi.json` and `/api/docs`.
  */

@@ -80,7 +80,7 @@ describe("the docs handler", () => {
   });
 });
 
-describe("the service", () => {
+describe("the engine", () => {
   it("is made by the factory of the core", () => {
     expect(makeApiary).toBe(coreMakeApiary);
   });

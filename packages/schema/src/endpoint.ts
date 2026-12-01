@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type {
   AnyEndpoint,
-  AnyService,
+  AnyProvider,
   BodyValidators,
   Definition,
   Endpoint,
@@ -117,7 +117,7 @@ const define =
  *   .withTags("users");
  * ```
  *
- * `contract` makes the contract of a service: the token that a service
+ * `contract` makes the contract of a provider: the token that a provider
  * class names as the contract it fills, and that a handler resolves with
  * `ctx.resolve`.
  *
@@ -159,10 +159,10 @@ export const isContract = (value: unknown): value is Contract<unknown> => {
 };
 
 /**
- * Whether a value is a service: a class whose static `contract` is a
+ * Whether a value is a provider: a class whose static `contract` is a
  * contract.
  */
-export const isService = (value: unknown): value is AnyService => {
+export const isProvider = (value: unknown): value is AnyProvider => {
   return (
     typeof value === "function" &&
     "contract" in value &&

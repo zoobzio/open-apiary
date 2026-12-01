@@ -33,7 +33,7 @@ describe("the h3 example", () => {
   });
 
   it("serves the endpoint of the preset, with the clock that the preset ships", async () => {
-    // The server registers no service: the bundle of the API carries them.
+    // The server registers no provider: the bundle of the API carries them.
     const res = await send("/api/time");
     expect(res.status).toBe(200);
     const { time } = await res.json();
@@ -143,7 +143,7 @@ describe("the h3 example", () => {
 
   it("writes the notes of each request to the trail when the request ends", async () => {
     // The audit of a request is per lifetime, and the trail is a singleton: both
-    // are services of the API package, and the server registered neither.
+    // are providers of the API package, and the server registered neither.
     const res = await send("/api/audit", { token: "auditor-token" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([

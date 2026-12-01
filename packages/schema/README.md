@@ -34,8 +34,8 @@ export default apiary
 
 - `handle` sets the handler. It receives the context and the parsed input.
   The context has the `caller`, the `endpoint`, and `resolve`, which
-  returns the service of a contract. `apiary.contract<T>(key)` makes a
-  contract, and a class under `services/` fills it. The handler gets
+  returns the provider of a contract. `apiary.contract<T>(key)` makes a
+  contract, and a class under `providers/` fills it. The handler gets
   everything else by import. It returns a value that the output validator
   accepts. The types follow the validators.
 - `withAuth` requires a caller, with no scope. The core answers with a 401
@@ -66,7 +66,7 @@ Each method returns a new endpoint. The definition is under the
 ## Exceptions
 
 `apiary.exception(code, status, options)` makes the class of an exception. A
-handler, or a service under it, throws one, and the response is a problem
+handler, or a provider under it, throws one, and the response is a problem
 details object, as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 defines it.
 
@@ -140,11 +140,11 @@ the third. `exceptionsOf(definition)` lists what an
 endpoint may answer with, `isApiaryException` tells an exception of an API from any
 other, and `problemOf` makes the problem of one.
 
-## Services
+## Providers
 
-`Service` is the optional base class of a service. It holds the context of
+`Provider` is the optional base class of a provider. It holds the context of
 its constructor as `this.ctx`, and reads the log of the API from it as
-`this.log`: the service under `LogContract`, whose interface is `Log`. The
+`this.log`: the provider under `LogContract`, whose interface is `Log`. The
 core provides a class under it: see [`@open-apiary/core`](../core#the-log).
 
 ## Operation ids

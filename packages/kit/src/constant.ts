@@ -30,12 +30,12 @@ export const SOURCE = "./src";
 export const ENDPOINTS = "endpoints";
 
 /**
- * The directory of the services, under the source directory, and the name
- * of the services module in the output directory, with no extension. The
+ * The directory of the providers, under the source directory, and the name
+ * of the providers module in the output directory, with no extension. The
  * build imports every file under the directory, and each one exports a
- * service class by default.
+ * provider class by default.
  */
-export const SERVICES = "services";
+export const PROVIDERS = "providers";
 
 /**
  * The directory of the contracts, under the source directory, and the name

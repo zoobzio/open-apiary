@@ -89,7 +89,7 @@ export class InvalidHeadersError extends Error {
 }
 
 /**
- * Thrown by an {@link Apiary} service for an id that names no endpoint of
+ * Thrown by an {@link Apiary} engine for an id that names no endpoint of
  * its bundle. `id` holds the operation id.
  */
 export class UnknownEndpointError extends Error {
@@ -103,7 +103,7 @@ export class UnknownEndpointError extends Error {
 }
 
 /**
- * Thrown by an {@link Apiary} service when the route module of an endpoint
+ * Thrown by an {@link Apiary} engine when the route module of an endpoint
  * loads and its default export is not an endpoint. `id` holds the operation
  * id.
  */
@@ -118,8 +118,8 @@ export class InvalidRouteModuleError extends Error {
 }
 
 /**
- * Thrown by the service when a contract of the bundle has no class: no
- * service of the API or of its presets fills it. `contracts` holds the key
+ * Thrown by the engine when a contract of the bundle has no class: no
+ * provider of the API or of its presets fills it. `contracts` holds the key
  * of each one. An integration checks at startup, so the error names every
  * such contract before the first request, and not one at the first resolve.
  */
@@ -128,7 +128,7 @@ export class UnfilledContractsError extends Error {
 
   constructor(contracts: readonly string[]) {
     super(
-      `no service fills the ${contracts.length === 1 ? "contract" : "contracts"} ${contracts.map((key) => `"${key}"`).join(", ")} — add a class under \`services/\` whose static \`contract\` is the contract`,
+      `no provider fills the ${contracts.length === 1 ? "contract" : "contracts"} ${contracts.map((key) => `"${key}"`).join(", ")} — add a class under \`providers/\` whose static \`contract\` is the contract`,
     );
     this.name = "UnfilledContractsError";
     this.contracts = contracts;

@@ -22,8 +22,8 @@ is, so a config names no file:
 apiary.config.ts      the presets, the security scheme, the OpenAPI info
 src/
   endpoints/          the endpoints, as the default or the named exports of a file
-  services/           one service class in each file, as its default export
-  contracts/          the contracts of the services, as named exports
+  providers/          one provider class in each file, as its default export
+  contracts/          the contracts of the providers, as named exports
   exceptions/         the exception classes of the API, as named exports
   types/              the interfaces of the contracts
 ```
@@ -49,9 +49,9 @@ export default apiary
   .withSpec({ summary: "Get a user" });
 ```
 
-A service is three files: the interface, the contract that names it, and
+A provider is three files: the interface, the contract that names it, and
 the class that fills the contract. The class is the default export of a file
-under `services/`, and its static `contract` says which contract it fills:
+under `providers/`, and its static `contract` says which contract it fills:
 
 ```ts
 // src/types/users.ts
@@ -62,7 +62,7 @@ export interface Users {
 // src/contracts/users.ts
 export const UsersContract = apiary.contract<Users>("users");
 
-// src/services/users.ts
+// src/providers/users.ts
 export default class MemoryUsers implements Users {
   static readonly contract = UsersContract;
 
@@ -74,7 +74,7 @@ A class is a singleton. With `static readonly perLifetime = true`, each call
 builds its own, from the context of the call.
 
 The build fails for a file under `endpoints/` that exports no endpoint, and
-for a file under `services/` that exports no such class. It skips a name
+for a file under `providers/` that exports no such class. It skips a name
 that starts with `_`, and a `*.test.*` or `*.spec.*` file, so a helper or a
 test sits beside the code. The route of an endpoint is in its code, and not
 in the path of its file.
@@ -109,7 +109,7 @@ The build writes:
   index.mjs          the bundle: the data of the manifest, and a lazy import of each route
   contracts.mjs      every contract of the API
   exceptions.mjs     every exception class of the API
-  services.mjs       the service classes of the API
+  providers.mjs       the provider classes of the API
   types.d.mts        every type under types/
   openapi.json       the OpenAPI document
 ```
@@ -130,9 +130,9 @@ leave one out:
       "types": "./.dist/contracts.d.mts",
       "import": "./.dist/contracts.mjs"
     },
-    "./services": {
-      "types": "./.dist/services.d.mts",
-      "import": "./.dist/services.mjs"
+    "./providers": {
+      "types": "./.dist/providers.d.mts",
+      "import": "./.dist/providers.mjs"
     },
     "./types": {
       "types": "./.dist/types.d.mts",
@@ -144,11 +144,11 @@ leave one out:
 }
 ```
 
-The runtime is one service. `makeApiary` makes it over the bundle. It lists
+The runtime is one engine. `makeApiary` makes it over the bundle. It lists
 the endpoints, loads the module of each at its first call, and runs the
 calls. It does no HTTP. A framework integration is a wrapper around it: the
 integration turns a request into an input and a caller, and sends what the
-service answers:
+engine answers:
 
 ```ts
 import bundle from "@acme/api";
@@ -165,7 +165,7 @@ const { status, body } = await apiary.respond(
 ```
 
 A framework with a build step reads the manifest. The Nuxt module makes the
-service, registers one lazy server handler for each entry, and Nitro splits
+engine, registers one lazy server handler for each entry, and Nitro splits
 the server by endpoint:
 
 ```ts
@@ -178,7 +178,7 @@ export default defineNuxtConfig({
 It serves each endpoint under `/api`, `/api/openapi.json`, and `/api/docs`
 with Scalar.
 
-A server with no build step makes the service itself and hands it to the
+A server with no build step makes the engine itself and hands it to the
 h3 router. Each route loads its module at its first request:
 
 ```ts
@@ -199,8 +199,8 @@ export default defineConfig({
 
 The presets are layers, in the order of the list, and the source of the API
 is the layer over them. A later layer replaces an endpoint of an earlier
-one on the same route, and a service of an earlier one for the same
-contract. A handler resolves a service by its contract, whichever layer
+one on the same route, and a provider of an earlier one for the same
+contract. A handler resolves a provider by its contract, whichever layer
 holds the class:
 
 ```ts
@@ -211,11 +211,11 @@ ctx.resolve(MailerContract).send(message);
 
 A preset can name a contract and ship no class for it, such as a database.
 The API that takes the preset fills it with a file under its own
-`services/`. An app mounts one built package and registers no service. It
+`providers/`. An app mounts one built package and registers no provider. It
 fails at startup, with the key of each one, when a contract has no class in
 any layer.
 
-Under the service is `invoke`. It takes one endpoint and holds no state. It
+Under the engine is `invoke`. It takes one endpoint and holds no state. It
 checks
 the scopes of the caller, parses each part of the input, runs the handler,
 and parses the output. The body is typed from the output validator:
@@ -252,7 +252,7 @@ after `withAuth` or `withScopes` has a `ctx.caller` that is always there.
 In any other handler it may be `undefined`.
 
 An API declares once what a caller has beside the scopes, and every handler
-and service reads it typed. A file under `src/types/` is the place, so the
+and provider reads it typed. A file under `src/types/` is the place, so the
 built package carries the declaration to the server:
 
 ```ts
@@ -316,7 +316,7 @@ export default apiary
   .withExceptions(UserNotFound, BadGatewayException);
 ```
 
-A handler, or a service under it, throws the exception. The response is a
+A handler, or a provider under it, throws the exception. The response is a
 problem details object, as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 defines it, with the media type `application/problem+json`:
 
@@ -333,7 +333,7 @@ defines it, with the media type `application/problem+json`:
 
 An error that the endpoint does not declare is a 500 that says nothing of
 the cause, whether it is an exception of another endpoint or any other throw.
-The service hands it to the `onError` of `makeApiary`, which writes it to
+The engine hands it to the `onError` of `makeApiary`, which writes it to
 the log of the API unless a server sets its own. With no `withExceptions`, an endpoint with a validator may
 answer with the 400 of `InvalidInputException`, one that requires a caller with
 the 401 of `UnauthorizedException`, and one with scopes with the 403 of

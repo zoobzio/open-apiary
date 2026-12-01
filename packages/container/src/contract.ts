@@ -1,8 +1,8 @@
 import type { Contract } from "./types";
 
 /**
- * Makes the contract of a service. The type parameter is the interface that
- * the service satisfies. The key names the service in the container, so it
+ * Makes the contract of a provider. The type parameter is the interface that
+ * the provider satisfies. The key names the provider in the container, so it
  * is unique in an API.
  *
  * ```ts
@@ -12,7 +12,7 @@ import type { Contract } from "./types";
  * export const Users = contract<Users>("users");
  * ```
  *
- * @param key - The key of the service.
+ * @param key - The key of the provider.
  * @throws TypeError when the key is empty.
  */
 export const contract = <T>(key: string): Contract<T> => {

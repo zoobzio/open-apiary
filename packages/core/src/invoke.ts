@@ -21,13 +21,13 @@ import {
 } from "@open-apiary/schema";
 
 import { InvalidOutputError, UnhandledEndpointError } from "./error";
-import { withBase } from "./services";
+import { withBase } from "./providers";
 
 /** The parts of an input, in the order the core parses them. */
 const PARTS = ["path", "query", "headers", "body"] as const;
 
 /**
- * The container of a call with no container: it has no service but the
+ * The container of a call with no container: it has no provider but the
  * log.
  */
 const EMPTY = makeContainer<Context>();
@@ -105,7 +105,7 @@ export const parseInput = (
  * caller has one, checks the scopes of the caller, parses
  * each part of the input, runs the handler, and parses what the handler
  * returns with the output validator. The handler runs in one lifetime of the
- * container of the options: a per-lifetime service that it resolves is built once
+ * container of the options: a per-lifetime provider that it resolves is built once
  * for the call, and disposed when the handler ends, whether it returns or
  * throws. The function holds no state: the endpoint is the
  * whole of what it needs, so a route that imports one endpoint loads nothing
@@ -130,7 +130,7 @@ export const parseInput = (
  * @throws UnhandledEndpointError when the endpoint has no handler.
  * @throws InvalidOutputError when the handler returns a value that fails the
  * output validator.
- * @throws When a per-lifetime service fails to dispose after a handler that
+ * @throws When a per-lifetime provider fails to dispose after a handler that
  * returned.
  */
 export const invoke = async <E extends AnyEndpoint>(

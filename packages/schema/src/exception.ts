@@ -12,7 +12,7 @@ import { z } from "zod";
 import { BLANK_TYPE, PROBLEM, REASONS } from "./constant";
 
 /**
- * The exception that an endpoint answers with. A handler, or a service under it,
+ * The exception that an endpoint answers with. A handler, or a provider under it,
  * throws one to end the call with a status other than the success status.
  * The response is a problem details object, as RFC 9457 defines it.
  *

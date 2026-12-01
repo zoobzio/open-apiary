@@ -1,14 +1,14 @@
 # @open-apiary/example-h3
 
 A runnable h3 server that hosts [`@open-apiary/example-api`](../api). The
-API package is the whole of the API. This package only hosts it: it makes a
-service over the bundle, a router over the service, and says who the caller
+API package is the whole of the API. This package only hosts it: it makes an
+engine over the bundle, a router over the engine, and says who the caller
 of a request is.
 
 ## Layout
 
 ```
-src/app.ts      the service, the h3 app with its router, and a 404 for the rest
+src/app.ts      the engine, the h3 app with its router, and a 404 for the rest
 src/auth.ts     the caller of a request, from its bearer token
 src/server.ts   the Node server over the app
 ```
@@ -69,12 +69,12 @@ app.use(createApiaryRouter(apiary, { base: "/api", caller: callerOf }));
 ```
 
 The bundle has the data of each endpoint and a function that imports its
-route module. The service holds them. The router registers one route for
-each endpoint, and the service imports a module at the first request to its
+route module. The engine holds them. The router registers one route for
+each endpoint, and the engine imports a module at the first request to its
 route.
 
-The server registers no service. The API package holds a class for each of
-its contracts, under its `services/`, and the bundle carries them with the
+The server registers no provider. The API package holds a class for each of
+its contracts, under its `providers/`, and the bundle carries them with the
 clock of the preset. The router checks, as it is made, that a class fills
 every contract, so a contract that no layer fills stops the server at
 startup.

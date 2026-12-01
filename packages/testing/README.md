@@ -27,7 +27,7 @@ const { default: endpoint } = await bundle.endpoints.getHealth.load();
 - `mockBundle(endpoints)` makes a bundle by hand, as `apiary build` would
   write it as the default export of a package: the data of each endpoint and
   a `load` that resolves to it.
-- `mockApiary(endpoints, options)` makes a service over such a bundle:
+- `mockApiary(endpoints, options)` makes an engine over such a bundle:
   `makeApiary(mockBundle(endpoints), options)`. An integration takes it with
   no build.
 

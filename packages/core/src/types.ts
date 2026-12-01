@@ -1,4 +1,8 @@
-import type { Container, Contract, ServiceClass } from "@open-apiary/container";
+import type {
+  Container,
+  Contract,
+  ProviderClass,
+} from "@open-apiary/container";
 import type {
   AnyEndpoint,
   Bundle,
@@ -59,24 +63,24 @@ export interface Options {
   authorize?: (caller: Caller, scopes: readonly string[]) => boolean;
 
   /**
-   * The container of the services that a handler resolves with
+   * The container of the providers that a handler resolves with
    * `ctx.resolve`. The core opens one lifetime of it for the call and disposes
    * the lifetime after the handler. The core provides the log to a
    * container that lacks one. Without a container, a `ctx.resolve`
-   * of any other contract throws `UnregisteredServiceError`.
+   * of any other contract throws `UnregisteredProviderError`.
    */
   container?: Container<Context>;
 }
 
 /**
  * The options of {@link makeApiary}. `authorize` is the authorization
- * function of every call of the service. `container` replaces the container
- * that the service makes, for a server that shares one between services.
+ * function of every call of the engine. `container` replaces the container
+ * that the engine makes, for a server that shares one between engines.
  */
 export interface ApiaryOptions extends Options {
   /**
    * The OpenAPI document of the bundle: the `openapi.json` that
-   * `apiary build` wrote. The service holds it for the integration, which
+   * `apiary build` wrote. The engine holds it for the integration, which
    * serves it.
    */
   document?: Record<string, unknown>;
@@ -86,7 +90,7 @@ export interface ApiaryOptions extends Options {
    * is no `ApiaryException`, an `UndeclaredExceptionError` around one that the endpoint
    * does not declare, or an `InvalidExtensionsError`. It is where a server
    * logs and traces. The default writes the error to the log of the API,
-   * the service under `LogContract`, as an `errors.unhandled` entry. An
+   * the provider under `LogContract`, as an `errors.unhandled` entry. An
    * error of the function itself is dropped.
    */
   onError?: (error: unknown, failure: Failure) => void | Promise<void>;
@@ -118,14 +122,14 @@ export type EndpointOf<
   : AnyEndpoint;
 
 /**
- * The runtime service of an API. {@link makeApiary} makes it over the bundle
- * that `apiary build` wrote. The service lists the endpoints, loads each one
+ * The runtime engine of an API. {@link makeApiary} makes it over the bundle
+ * that `apiary build` wrote. The engine lists the endpoints, loads each one
  * at its first use, and runs the calls. It does no HTTP. A framework
  * integration turns a request into a raw input and a caller, and sends what
- * the service answers.
+ * the engine answers.
  *
- * The service also holds the container of the API, with the classes that
- * the bundle ships: the services of the package and of its presets. Each
+ * The engine also holds the container of the API, with the classes that
+ * the bundle ships: the providers of the package and of its presets. Each
  * call resolves them through its context.
  */
 export interface Apiary<B extends Bundle = Bundle> {
@@ -158,7 +162,7 @@ export interface Apiary<B extends Bundle = Bundle> {
 
   /**
    * Calls one endpoint: loads it and runs {@link invoke} on it with the
-   * options of the service. Every error of `load` and of `invoke` reaches
+   * options of the engine. Every error of `load` and of `invoke` reaches
    * the caller.
    */
   invoke: <K extends IdOf<B>>(
@@ -187,7 +191,7 @@ export interface Apiary<B extends Bundle = Bundle> {
 
   /**
    * Checks that a class fills every contract of the bundle. An integration
-   * calls it when it mounts the service, so a server fails at startup. Each
+   * calls it when it mounts the engine, so a server fails at startup. Each
    * `invoke` and `respond` runs it too, until it passes once.
    *
    * @throws UnfilledContractsError when a contract has no class. The error
@@ -196,21 +200,21 @@ export interface Apiary<B extends Bundle = Bundle> {
   check: () => void;
 
   /**
-   * Registers a service class under a contract, in place of the class that
+   * Registers a provider class under a contract, in place of the class that
    * the bundle ships under it. It is for a test, which puts a fake where
-   * the service was: an API fills its contracts with the classes under its
-   * `services/`. Returns the service, so the calls chain.
+   * the provider was: an API fills its contracts with the classes under its
+   * `providers/`. Returns the engine, so the calls chain.
    *
    * ```ts
    * const apiary = makeApiary(bundle).register(UsersContract, FakeUsers);
    * ```
    *
-   * @throws DuplicateServiceError when the contract has a registered class
+   * @throws DuplicateProviderError when the contract has a registered class
    * already, or when a call built its singleton already.
    */
   register: <T>(
     contract: Contract<T>,
-    service: ServiceClass<NoInfer<T>, Context>,
+    provider: ProviderClass<NoInfer<T>, Context>,
   ) => Apiary<B>;
 
   /**

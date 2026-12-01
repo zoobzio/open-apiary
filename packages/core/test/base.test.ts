@@ -1,17 +1,17 @@
 import type { Bundle, Context, Log, LogData } from "@open-apiary/schema";
 
-import { CaptiveServiceError, makeContainer } from "@open-apiary/container";
+import { CaptiveProviderError, makeContainer } from "@open-apiary/container";
 import {
   apiary as define,
   LogContract,
   NotFoundException,
-  Service,
+  Provider,
 } from "@open-apiary/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { makeApiary } from "../src/factory";
-import { StdoutLog } from "../src/services";
+import { StdoutLog } from "../src/providers";
 import { anonymous } from "./fixture";
 
 /** The entries that a {@link MemoryLog} took. */
@@ -34,13 +34,13 @@ class MemoryLog implements Log {
   }
 }
 
-/** A service that greets, or refuses to. */
+/** A provider that greets, or refuses to. */
 interface Greeter {
   greet(name: string): string;
 }
 const Greeter = define.contract<Greeter>("greeter");
 
-class LoudGreeter extends Service implements Greeter {
+class LoudGreeter extends Provider implements Greeter {
   static readonly contract = Greeter;
   greet(name: string): string {
     if (name === "nobody") {
@@ -52,8 +52,8 @@ class LoudGreeter extends Service implements Greeter {
   }
 }
 
-/** A per-lifetime service, which reads the call from its context. */
-class CallGreeter extends Service<Context> implements Greeter {
+/** A per-lifetime provider, which reads the call from its context. */
+class CallGreeter extends Provider<Context> implements Greeter {
   static readonly contract = Greeter;
   static readonly perLifetime = true;
   greet(name: string): string {
@@ -67,7 +67,7 @@ const greet = define
   .handle((ctx, input) => ctx.resolve(Greeter).greet(input.path.name))
   .withExceptions(NotFoundException);
 
-const over = (...services: NonNullable<Bundle["services"]>) =>
+const over = (...providers: NonNullable<Bundle["providers"]>) =>
   makeApiary({
     endpoints: {
       getGreet: {
@@ -80,7 +80,7 @@ const over = (...services: NonNullable<Bundle["services"]>) =>
         load: () => Promise.resolve({ default: greet }),
       },
     },
-    services,
+    providers,
   } satisfies Bundle);
 
 afterEach(() => {
@@ -98,7 +98,7 @@ describe("the log of an API", () => {
   it("keeps the class that the container has under a base contract", () => {
     const container = makeContainer<Context>().provide(LogContract, MemoryLog);
     makeApiary({ endpoints: {} }, { container });
-    // A second service over the container provides nothing again.
+    // A second engine over the container provides nothing again.
     container.root.resolve(LogContract);
     expect(() => makeApiary({ endpoints: {} }, { container })).not.toThrow();
     expect(container.root.resolve(LogContract)).toBeInstanceOf(MemoryLog);
@@ -117,7 +117,7 @@ describe("the log of an API", () => {
     ]);
   });
 
-  it("answers with the exception that a service throws", async () => {
+  it("answers with the exception that a provider throws", async () => {
     const apiary = over(MemoryLog, LoudGreeter);
     const result = await apiary.respond(
       "getGreet",
@@ -150,7 +150,7 @@ describe("the log of an API", () => {
           load: () => Promise.resolve({ default: hello }),
         },
       },
-      services: [MemoryLog],
+      providers: [MemoryLog],
     } satisfies Bundle);
     await apiary.invoke("getHello", {}, anonymous);
     expect(entries).toEqual([
@@ -158,7 +158,7 @@ describe("the log of an API", () => {
     ]);
   });
 
-  it("reaches the log from a per-lifetime service", async () => {
+  it("reaches the log from a per-lifetime provider", async () => {
     const apiary = over(MemoryLog, CallGreeter);
     await apiary.invoke("getGreet", { path: { name: "ada" } }, anonymous);
     expect(entries[0]?.data).toEqual({
@@ -174,7 +174,7 @@ describe("the log of an API", () => {
     const apiary = over(LifetimeLog, LoudGreeter);
     await expect(
       apiary.invoke("getGreet", { path: { name: "ada" } }, anonymous),
-    ).rejects.toThrow(CaptiveServiceError);
+    ).rejects.toThrow(CaptiveProviderError);
   });
 });
 

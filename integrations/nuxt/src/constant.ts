@@ -8,7 +8,7 @@ export const OPENAPI = "#open-apiary/openapi";
 export const ROUTES = "#open-apiary/routes";
 
 /**
- * The virtual module that holds the service of the API. Every route imports
- * it, so the server has one service.
+ * The virtual module that holds the engine of the API. Every route imports
+ * it, so the server has one engine.
  */
 export const ENGINE = "#open-apiary/engine";

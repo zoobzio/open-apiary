@@ -68,13 +68,13 @@ describe("mockBundle", () => {
 });
 
 describe("mockApiary", () => {
-  it("makes a service over the endpoints, typed by them", async () => {
-    const service = mockApiary({ getHealth: health, getUsersById: getUser });
-    expect(service.endpoints.map((entry) => entry.id)).toEqual([
+  it("makes an engine over the endpoints, typed by them", async () => {
+    const engine = mockApiary({ getHealth: health, getUsersById: getUser });
+    expect(engine.endpoints.map((entry) => entry.id)).toEqual([
       "getHealth",
       "getUsersById",
     ]);
-    const { status, body } = await service.invoke(
+    const { status, body } = await engine.invoke(
       "getUsersById",
       { path: { id: "7" } },
       mockCaller(["users:read"]),
@@ -84,12 +84,12 @@ describe("mockApiary", () => {
   });
 
   it("passes the options on", async () => {
-    const service = mockApiary(
+    const engine = mockApiary(
       { getUsersById: getUser },
       { authorize: () => true, document: { openapi: "3.1.0" } },
     );
-    expect(service.document).toEqual({ openapi: "3.1.0" });
-    const answer = await service.respond(
+    expect(engine.document).toEqual({ openapi: "3.1.0" });
+    const answer = await engine.respond(
       "getUsersById",
       { path: { id: "7" } },
       mockCaller(),

@@ -21,7 +21,7 @@ import { ENGINE, OPENAPI, OPTIONS, ROUTES } from "./constant";
  * The options of the Nuxt module.
  *
  * - `package` names the package that `apiary build` produced. The module
- *   reads its `manifest.json` at build time and makes one service over its
+ *   reads its `manifest.json` at build time and makes one engine over its
  *   route modules.
  * - `base` is the path that the API mounts at. Defaults to `/api`.
  *
@@ -37,8 +37,8 @@ import { ENGINE, OPENAPI, OPTIONS, ROUTES } from "./constant";
  *   The path is relative to the root of the app, or starts with an alias of
  *   it, as `~~/server/apiary`.
  *
- * The app registers no service: the package holds the classes of the API
- * and of its presets, under its `services/`.
+ * The app registers no provider: the package holds the classes of the API
+ * and of its presets, under its `providers/`.
  */
 export interface ModuleOptions {
   package?: string;
@@ -48,7 +48,7 @@ export interface ModuleOptions {
 
 /**
  * What the file under `server` exports by default: the options of the
- * service, and the caller of a request.
+ * engine, and the caller of a request.
  *
  * - `caller` builds the caller of a request to an endpoint, or returns
  *   `undefined` for a request with none. It runs for a request that an
@@ -56,7 +56,7 @@ export interface ModuleOptions {
  *   caller is `event.context.apiary.caller`.
  * - `challenge` is the `WWW-Authenticate` of a 401.
  * - `authorize` decides whether a caller may call an endpoint with scopes.
- * - `onError` takes each error that the service answers with a 500 for.
+ * - `onError` takes each error that the engine answers with a 500 for.
  *
  * ```ts
  * // server/apiary.ts
@@ -118,27 +118,27 @@ export const routesOf = (
   }));
 
 /**
- * Makes the source of the virtual module of the service. The module makes
- * one `Apiary` service over a bundle that it writes from the manifest: the
+ * Makes the source of the virtual module of the engine. The module makes
+ * one `Apiary` engine over a bundle that it writes from the manifest: the
  * data of each endpoint, and a `load` that imports the route module of the
  * package. Each import is dynamic and names one route module, so Nitro
- * makes a chunk for each endpoint, and the service loads a chunk at the
+ * makes a chunk for each endpoint, and the engine loads a chunk at the
  * first request to its route. The module does not import the entry of the
- * package. When the manifest lists services, the module imports the
- * services module of the package and hands it over in the bundle, so the
- * service holds the classes that the package and its presets ship. When the
+ * package. When the manifest lists providers, the module imports the
+ * providers module of the package and hands it over in the bundle, so the
+ * engine holds the classes that the package and its presets ship. When the
  * manifest lists contracts, the module hands their keys over too, and
  * checks that a class fills each one: the server fails when it makes the
- * service, with every open contract, and not at the first resolve of one.
+ * engine, with every open contract, and not at the first resolve of one.
  *
  *
  * The module also exports `options`: the default export of the server file
- * of the app, or an empty object without one. The service takes it, and so
+ * of the app, or an empty object without one. The engine takes it, and so
  * does the handler of each route, for the caller.
  *
  * @param manifest - The manifest of the package.
  * @param pkg - The name of the package.
- * @param runtime - The path of the runtime module that makes the service.
+ * @param runtime - The path of the runtime module that makes the engine.
  * @param server - The path of the server file of the app, when it has one.
  */
 export const engineSource = (
@@ -149,9 +149,9 @@ export const engineSource = (
 ): string => {
   const lines = [
     `import { makeApiary } from ${JSON.stringify(runtime)};`,
-    ...(manifest.services === undefined
+    ...(manifest.providers === undefined
       ? []
-      : [`import shipped from ${JSON.stringify(`${pkg}/services`)};`]),
+      : [`import shipped from ${JSON.stringify(`${pkg}/providers`)};`]),
     ...(server === undefined
       ? []
       : [`import server from ${JSON.stringify(server)};`]),
@@ -174,8 +174,8 @@ export const engineSource = (
     lines.push("    },");
   }
   lines.push("  },");
-  if (manifest.services !== undefined) {
-    lines.push("  services: shipped,");
+  if (manifest.providers !== undefined) {
+    lines.push("  providers: shipped,");
   }
   if (manifest.contracts !== undefined) {
     lines.push(`  contracts: ${JSON.stringify(manifest.contracts)},`);
@@ -189,7 +189,7 @@ export const engineSource = (
 
 /**
  * Makes the source of the virtual module of one route. The module takes the
- * service and its options, and makes the handler of one endpoint of it.
+ * engine and its options, and makes the handler of one endpoint of it.
  *
  * @param id - The operation id of the endpoint.
  * @param runtime - The path of the runtime module that makes the handler.
@@ -237,9 +237,9 @@ const readManifest = (path: string): Manifest => {
 /**
  * The Nuxt module for open-apiary. The module mounts a package that
  * `apiary build` produced under `base`. It reads the manifest of the package
- * at build time, makes one `Apiary` service over its route modules, and
+ * at build time, makes one `Apiary` engine over its route modules, and
  * registers one lazy server handler for each endpoint, under its method and
- * its route. Nitro routes a request to the handler, and the service loads
+ * its route. Nitro routes a request to the handler, and the engine loads
  * the chunk of the endpoint at the first request, so a route loads its own
  * endpoint and no other. Three more handlers complete the API:
  *

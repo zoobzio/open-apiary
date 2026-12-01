@@ -37,14 +37,14 @@ const sender = (target: App) => {
   ): Promise<Response> => handle(new Request(`http://localhost${path}`, init));
 };
 
-/** Mounts a router over a service alone and returns a sender. */
-const mount = (options: RouterOptions = {}, service: Apiary = apiary) => {
+/** Mounts a router over an engine alone and returns a sender. */
+const mount = (options: RouterOptions = {}, engine: Apiary = apiary) => {
   const target = createApp();
-  target.use(createApiaryRouter(service, options));
+  target.use(createApiaryRouter(engine, options));
   return sender(target);
 };
 
-/** Makes a service over the endpoints of the tests, with no document. */
+/** Makes an engine over the endpoints of the tests, with no document. */
 const bare = (options: ApiaryOptions = {}): Apiary =>
   mockApiary(endpoints, options);
 
@@ -154,7 +154,7 @@ describe("a route", () => {
     expect(await res.json()).toEqual({ id: FOUND, name: "Ada" });
   });
 
-  it("throws for an id that the service lacks", () => {
+  it("throws for an id that the engine lacks", () => {
     expect(() => defineApiaryRoute(bare(), "nope")).toThrow(
       UnknownEndpointError,
     );
@@ -162,12 +162,12 @@ describe("a route", () => {
 
   it("does not load its endpoint before the first request, and loads it once", async () => {
     const load = vi.fn(() => Promise.resolve({ default: endpoints.getHealth }));
-    const service = makeApiary({
+    const engine = makeApiary({
       endpoints: { getHealth: { ...bundle.endpoints.getHealth, load } },
     });
     const target = createApp();
     target.use(
-      createRouter().get("/health", defineApiaryRoute(service, "getHealth")),
+      createRouter().get("/health", defineApiaryRoute(engine, "getHealth")),
     );
     const hit = sender(target);
     expect(load).not.toHaveBeenCalled();
@@ -182,16 +182,16 @@ describe("a route", () => {
     const load = vi
       .fn(() => Promise.resolve({ default: endpoints.getHealth }))
       .mockRejectedValueOnce(new Error("no module"));
-    const service = makeApiary({
+    const engine = makeApiary({
       endpoints: { getHealth: { ...bundle.endpoints.getHealth, load } },
     });
     const target = createApp();
     target.use(
-      createRouter().get("/health", defineApiaryRoute(service, "getHealth")),
+      createRouter().get("/health", defineApiaryRoute(engine, "getHealth")),
     );
     const hit = sender(target);
 
-    // The service writes the error of the load with `console.error`.
+    // The engine writes the error of the load with `console.error`.
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect((await hit("/health")).status).toBe(500);
@@ -203,7 +203,7 @@ describe("a route", () => {
   });
 });
 
-describe("the router of a service", () => {
+describe("the router of an engine", () => {
   it("loads only the endpoint of the route that a request hits", async () => {
     const loads: string[] = [];
     const spied = {
@@ -280,7 +280,7 @@ describe("a call", () => {
     }
   });
 
-  it("sends the challenge of the service with a 401", async () => {
+  it("sends the challenge of the engine with a 401", async () => {
     const target = createApp();
     target.use(
       createApiaryRouter(mockApiary(endpoints, { challenge: "Bearer" })),
@@ -421,7 +421,7 @@ describe("a call", () => {
           code: "internal_error",
         });
       }
-      // The service reports each one: h3 sees no error.
+      // The engine reports each one: h3 sees no error.
       expect(log).toHaveBeenCalledTimes(2);
     } finally {
       log.mockRestore();
@@ -460,7 +460,7 @@ describe("the options", () => {
     expect(await me.json()).toEqual({ id: "me", name: "ada" });
   });
 
-  it("leave the scopes to the `authorize` of the service", async () => {
+  it("leave the scopes to the `authorize` of the engine", async () => {
     const hit = mount(
       { caller: () => ({ scopes: [] }) },
       bare({ authorize: () => true }),
@@ -468,7 +468,7 @@ describe("the options", () => {
     expect((await hit(`/users/${FOUND}`)).status).toBe(200);
   });
 
-  it("serve no document and no page for a service without one", async () => {
+  it("serve no document and no page for an engine without one", async () => {
     const hit = mount({}, bare());
     expect((await hit("/openapi.json")).status).toBe(404);
     expect((await hit("/docs")).status).toBe(404);
@@ -499,8 +499,8 @@ describe("the options", () => {
   });
 });
 
-describe("the contracts of the service", () => {
-  it("fails to mount a service with a contract that no class fills", () => {
+describe("the contracts of the engine", () => {
+  it("fails to mount an engine with a contract that no class fills", () => {
     const open = makeApiary({ ...bundle, contracts: ["mailer", "users"] });
     expect(() => createApiaryRouter(open)).toThrow(UnfilledContractsError);
     expect(() => createApiaryRouter(open)).toThrow(/"mailer", "users"/);

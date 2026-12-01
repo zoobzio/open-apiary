@@ -3,16 +3,16 @@ import type {
   Contract,
   Resolver,
   Lifetime,
-  ServiceClass,
+  ProviderClass,
 } from "./types";
 
 import {
-  CaptiveServiceError,
+  CaptiveProviderError,
   DisposedError,
-  DuplicateServiceError,
-  UnregisteredServiceError,
+  DuplicateProviderError,
+  UnregisteredProviderError,
 } from "./error";
-import { LifetimeService } from "./lifetime";
+import { LifetimeProvider } from "./lifetime";
 import { build, release } from "./utils";
 
 /**
@@ -21,14 +21,14 @@ import { build, release } from "./utils";
  * {@link Container} interface is a property, so it works apart from the
  * object: `const { register } = container`.
  */
-export class ContainerService<
+export class ContainerProvider<
   C extends Resolver = Resolver,
 > implements Container<C> {
   /** The registered classes, by the key of their contract. */
-  private readonly services = new Map<string, ServiceClass<unknown, C>>();
+  private readonly providers = new Map<string, ProviderClass<unknown, C>>();
 
   /** The provided classes: the default of each contract with no registered class. */
-  private readonly defaults = new Map<string, ServiceClass<unknown, C>>();
+  private readonly defaults = new Map<string, ProviderClass<unknown, C>>();
 
   /** The singletons, by key, in the order they were built. */
   private readonly singletons = new Map<string, unknown>();
@@ -46,14 +46,14 @@ export class ContainerService<
   /**
    * Returns the class of a key: the registered one, else the provided one.
    *
-   * @throws UnregisteredServiceError when the key has no class.
+   * @throws UnregisteredProviderError when the key has no class.
    */
-  classOf(key: string): ServiceClass<unknown, C> {
-    const service = this.services.get(key) ?? this.defaults.get(key);
-    if (service === undefined) {
-      throw new UnregisteredServiceError(key);
+  classOf(key: string): ProviderClass<unknown, C> {
+    const provider = this.providers.get(key) ?? this.defaults.get(key);
+    if (provider === undefined) {
+      throw new UnregisteredProviderError(key);
     }
-    return service;
+    return provider;
   }
 
   /**
@@ -66,15 +66,15 @@ export class ContainerService<
         throw new DisposedError("container");
       }
       const { key } = contract;
-      const service = this.classOf(key);
-      if (service.perLifetime === true) {
-        throw new CaptiveServiceError(key);
+      const provider = this.classOf(key);
+      if (provider.perLifetime === true) {
+        throw new CaptiveProviderError(key);
       }
       if (!this.singletons.has(key)) {
         const instance = build(
           this.building,
           key,
-          () => new service(this.root),
+          () => new provider(this.root),
         );
         this.singletons.set(key, instance);
       }
@@ -84,38 +84,38 @@ export class ContainerService<
 
   register = <T>(
     contract: Contract<T>,
-    service: ServiceClass<NoInfer<T>, C>,
+    provider: ProviderClass<NoInfer<T>, C>,
   ): this => {
     if (this.closed) {
       throw new DisposedError("container");
     }
     // A singleton that a resolve built would outlive the change of its class.
-    if (this.services.has(contract.key) || this.singletons.has(contract.key)) {
-      throw new DuplicateServiceError(contract.key);
+    if (this.providers.has(contract.key) || this.singletons.has(contract.key)) {
+      throw new DuplicateProviderError(contract.key);
     }
-    this.services.set(contract.key, service);
+    this.providers.set(contract.key, provider);
     return this;
   };
 
   provide = <T>(
     contract: Contract<T>,
-    service: ServiceClass<NoInfer<T>, C>,
+    provider: ProviderClass<NoInfer<T>, C>,
   ): this => {
     if (this.closed) {
       throw new DisposedError("container");
     }
     if (this.singletons.has(contract.key)) {
-      throw new DuplicateServiceError(contract.key);
+      throw new DuplicateProviderError(contract.key);
     }
-    this.defaults.set(contract.key, service);
+    this.defaults.set(contract.key, provider);
     return this;
   };
 
   has = (contract: Contract<unknown>): boolean =>
-    this.services.has(contract.key) || this.defaults.has(contract.key);
+    this.providers.has(contract.key) || this.defaults.has(contract.key);
 
   lifetime = (base: Omit<C, keyof Resolver>): Lifetime<C> =>
-    new LifetimeService(this, base);
+    new LifetimeProvider(this, base);
 
   dispose = async (): Promise<void> => {
     this.closed = true;

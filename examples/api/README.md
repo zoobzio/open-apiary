@@ -16,9 +16,9 @@ src/types/audit.ts              the interfaces of the audit trail
 src/types/caller.ts             what a caller has beside the scopes
 src/contracts/users.ts          UsersContract
 src/contracts/audit.ts          AuditContract, TrailContract
-src/services/users.ts           MemoryUsers, a singleton that extends Service
-src/services/audit.ts           RequestAudit, one for each call
-src/services/trail.ts           MemoryTrail, a singleton
+src/providers/users.ts           MemoryUsers, a singleton that extends Provider
+src/providers/audit.ts           RequestAudit, one for each call
+src/providers/trail.ts           MemoryTrail, a singleton
 src/endpoints/health.ts         GET /health
 src/endpoints/audit.ts          GET /audit
 src/endpoints/me.ts             GET /me, which requires a caller
@@ -28,12 +28,12 @@ src/endpoints/users/create.ts   POST /users
 src/endpoints/users/remove.ts   DELETE /users/{id}
 ```
 
-A service is three files. `src/types/users.ts` holds the interface,
+A provider is three files. `src/types/users.ts` holds the interface,
 `src/contracts/users.ts` the contract that names it, and
-`src/services/users.ts` the class that fills the contract: its default
+`src/providers/users.ts` the class that fills the contract: its default
 export, with `static readonly contract = UsersContract`. A handler gets the
-service with `ctx.resolve(UsersContract)`. No file lists the services: the
-build takes every file under `services/`.
+provider with `ctx.resolve(UsersContract)`. No file lists the providers: the
+build takes every file under `providers/`.
 
 `RequestAudit` has `static readonly perLifetime = true`. Each call builds its
 own from the context of the call, so it knows the caller. It resolves the
@@ -62,7 +62,7 @@ pnpm build
 The kit writes `.dist/manifest.json`, `.dist/openapi.json`, one
 `.dist/routes/<id>.mjs` for each endpoint, `.dist/contracts.mjs`,
 `.dist/exceptions.mjs`,
-`.dist/services.mjs`, `.dist/types.d.mts`, and `.dist/index.mjs`, the
+`.dist/providers.mjs`, `.dist/types.d.mts`, and `.dist/index.mjs`, the
 bundle. The `exports` of `package.json` list them, and the build fails if
 one is missing. The Nuxt module takes the package name and mounts one route
 for each endpoint:

@@ -22,9 +22,9 @@
       "types": "./.dist/exceptions.d.mts",
       "import": "./.dist/exceptions.mjs"
     },
-    "./services": {
-      "types": "./.dist/services.d.mts",
-      "import": "./.dist/services.mjs"
+    "./providers": {
+      "types": "./.dist/providers.d.mts",
+      "import": "./.dist/providers.mjs"
     },
     "./types": {
       "types": "./.dist/types.d.mts",

@@ -10,7 +10,7 @@ import {
   ENDPOINTS,
   EXCEPTIONS,
   OUT_DIR,
-  SERVICES,
+  PROVIDERS,
   SOURCE,
   TYPES,
 } from "./constant";
@@ -27,8 +27,8 @@ export interface ResolvedPaths {
   /** The absolute endpoints directory, when the source has one. */
   endpoints?: string;
 
-  /** The absolute services directory, when the source has one. */
-  services?: string;
+  /** The absolute providers directory, when the source has one. */
+  providers?: string;
 
   /** The absolute contracts directory, when the source has one. */
   contracts?: string;
@@ -56,7 +56,7 @@ const directory = (path: string): boolean =>
  */
 const REMOVED: { readonly [key: string]: string } = {
   contracts: CONTRACTS,
-  services: SERVICES,
+  providers: PROVIDERS,
 };
 
 /** Whether a relative path stays inside its base: it is not empty and does not climb out. */
@@ -177,7 +177,7 @@ export const validateConfig = (
     throw new InvalidConfigError(issues);
   }
   const layout: { [name: string]: string } = {};
-  for (const name of [ENDPOINTS, SERVICES, CONTRACTS, EXCEPTIONS, TYPES]) {
+  for (const name of [ENDPOINTS, PROVIDERS, CONTRACTS, EXCEPTIONS, TYPES]) {
     if (source !== undefined && directory(resolve(source, name))) {
       layout[name] = resolve(source, name);
     }
@@ -185,7 +185,7 @@ export const validateConfig = (
   return {
     ...(source !== undefined && { source }),
     ...(layout[ENDPOINTS] !== undefined && { endpoints: layout[ENDPOINTS] }),
-    ...(layout[SERVICES] !== undefined && { services: layout[SERVICES] }),
+    ...(layout[PROVIDERS] !== undefined && { providers: layout[PROVIDERS] }),
     ...(layout[CONTRACTS] !== undefined && { contracts: layout[CONTRACTS] }),
     ...(layout[EXCEPTIONS] !== undefined && { exceptions: layout[EXCEPTIONS] }),
     ...(layout[TYPES] !== undefined && { types: layout[TYPES] }),

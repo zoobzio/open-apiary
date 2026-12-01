@@ -7,13 +7,13 @@ import type { Clock } from "../.dist/types.mjs";
 import { ClockContract } from "../.dist/contracts.mjs";
 import bundle from "../.dist/index.mjs";
 import manifest from "../.dist/manifest.json";
-import services from "../.dist/services.mjs";
+import providers from "../.dist/providers.mjs";
 import pkg from "../package.json";
 
 describe("the built preset", () => {
-  it("lists its endpoint, its services, and its contracts in the manifest", () => {
+  it("lists its endpoint, its providers, and its contracts in the manifest", () => {
     expect(manifest.endpoints.map((entry) => entry.id)).toEqual(["getTime"]);
-    expect(manifest.services).toEqual(["clock"]);
+    expect(manifest.providers).toEqual(["clock"]);
     expect(manifest.contracts).toEqual(["clock"]);
     expect(manifest.types).toBe(true);
   });
@@ -22,7 +22,7 @@ describe("the built preset", () => {
     for (const path of [
       "./routes/*",
       "./contracts",
-      "./services",
+      "./providers",
       "./types",
       "./manifest.json",
     ]) {
@@ -30,10 +30,10 @@ describe("the built preset", () => {
     }
   });
 
-  it("exports the list of its service classes, and holds it in the bundle", () => {
-    expect(bundle.services).toBe(services);
-    expect(services).toHaveLength(1);
-    expect(services[0]?.contract).toBe(ClockContract);
+  it("exports the list of its provider classes, and holds it in the bundle", () => {
+    expect(bundle.providers).toBe(providers);
+    expect(providers).toHaveLength(1);
+    expect(providers[0]?.contract).toBe(ClockContract);
     expect(bundle.contracts).toEqual(["clock"]);
   });
 

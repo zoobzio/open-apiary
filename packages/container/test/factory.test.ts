@@ -3,12 +3,12 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type { Resolver, Disposal } from "../src";
 
 import {
-  CaptiveServiceError,
-  CircularServiceError,
-  ContainerService,
+  CaptiveProviderError,
+  CircularProviderError,
+  ContainerProvider,
   DisposedError,
-  DuplicateServiceError,
-  UnregisteredServiceError,
+  DuplicateProviderError,
+  UnregisteredProviderError,
   contract,
   makeContainer,
 } from "../src";
@@ -39,7 +39,7 @@ class FixedClock implements Clock {
   }
 }
 
-/** A per-lifetime service that reads its context and a singleton. */
+/** A per-lifetime provider that reads its context and a singleton. */
 class LifetimeGreeter implements Greeter {
   static readonly perLifetime = true;
   private readonly clock: Clock;
@@ -92,7 +92,7 @@ describe("a singleton", () => {
     expectTypeOf(clock).toEqualTypeOf<Clock>();
   });
 
-  it("cannot resolve a per-lifetime service", () => {
+  it("cannot resolve a per-lifetime provider", () => {
     class Holder {
       constructor(ctx: Resolver) {
         ctx.resolve(Greeter);
@@ -104,11 +104,11 @@ describe("a singleton", () => {
       .register(Greeter, LifetimeGreeter)
       .register(Holder_, Holder);
     const { context } = container.lifetime({ name: "one" });
-    expect(() => context.resolve(Holder_)).toThrow(CaptiveServiceError);
+    expect(() => context.resolve(Holder_)).toThrow(CaptiveProviderError);
   });
 });
 
-describe("a per-lifetime service", () => {
+describe("a per-lifetime provider", () => {
   const container = makeContainer<Ctx>()
     .register(Clock, FixedClock)
     .register(Greeter, LifetimeGreeter);
@@ -137,7 +137,7 @@ describe("register", () => {
   it("rejects a second class under one contract", () => {
     const container = makeContainer().register(Clock, FixedClock);
     expect(() => container.register(Clock, FixedClock)).toThrow(
-      DuplicateServiceError,
+      DuplicateProviderError,
     );
   });
 
@@ -195,10 +195,10 @@ describe("provide", () => {
     const container = makeContainer().provide(Clock, FixedClock);
     container.lifetime({}).context.resolve(Clock);
     expect(() => container.provide(Clock, LateClock)).toThrow(
-      DuplicateServiceError,
+      DuplicateProviderError,
     );
     expect(() => container.register(Clock, LateClock)).toThrow(
-      DuplicateServiceError,
+      DuplicateProviderError,
     );
   });
 
@@ -212,7 +212,7 @@ describe("provide", () => {
 describe("resolve", () => {
   it("throws for a contract with no class", () => {
     const { context } = makeContainer().lifetime({});
-    expect(() => context.resolve(Clock)).toThrow(UnregisteredServiceError);
+    expect(() => context.resolve(Clock)).toThrow(UnregisteredProviderError);
     expect(() => context.resolve(Clock)).toThrow(/"clock"/);
   });
 
@@ -243,10 +243,10 @@ describe("resolve", () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CircularServiceError);
-    expect((caught as CircularServiceError).path).toEqual(["a", "b", "a"]);
-    // The failure leaves no service half built.
-    expect(() => context.resolve(B)).toThrow(CircularServiceError);
+    expect(caught).toBeInstanceOf(CircularProviderError);
+    expect((caught as CircularProviderError).path).toEqual(["a", "b", "a"]);
+    // The failure leaves no provider half built.
+    expect(() => context.resolve(B)).toThrow(CircularProviderError);
   });
 
   it("builds again after a constructor that throws", () => {
@@ -274,7 +274,7 @@ describe("dispose", () => {
   const B = contract<Disposal>("b");
   const S = contract<Disposal>("s");
 
-  it("disposes the per-lifetime services of a lifetime, the last one first", async () => {
+  it("disposes the per-lifetime providers of a lifetime, the last one first", async () => {
     const log: string[] = [];
     const container = makeContainer()
       .register(A, tracked("a", log, true))
@@ -317,7 +317,7 @@ describe("dispose", () => {
     );
   });
 
-  it("disposes every service when one fails", async () => {
+  it("disposes every provider when one fails", async () => {
     const log: string[] = [];
     const failing = class implements Disposal {
       static readonly perLifetime = true;
@@ -354,9 +354,9 @@ describe("dispose", () => {
 });
 
 describe("makeContainer", () => {
-  it("builds a ContainerService, whose members work apart from it", () => {
+  it("builds a ContainerProvider, whose members work apart from it", () => {
     const container = makeContainer();
-    expect(container).toBeInstanceOf(ContainerService);
+    expect(container).toBeInstanceOf(ContainerProvider);
     const { register, has } = container;
     expect(register(Clock, FixedClock)).toBe(container);
     expect(has(Clock)).toBe(true);

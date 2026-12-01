@@ -48,13 +48,13 @@ export const toH3Route = (route: string, base = ""): string => {
 };
 
 /**
- * Makes the event handler of one endpoint of a service. The handler reads
+ * Makes the event handler of one endpoint of an engine. The handler reads
  * the path parameters of the router, the query, the headers, and the body,
- * and hands them to the service with the caller of the request. What the
- * service answers becomes the response: the status and the body of the
+ * and hands them to the engine with the caller of the request. What the
+ * engine answers becomes the response: the status and the body of the
  * endpoint, or the problem details object of an exception, as
  * `application/problem+json`. A result with no body is an empty response.
- * The service answers every error of the endpoint, so none reaches h3. An
+ * The engine answers every error of the endpoint, so none reaches h3. An
  * error of `caller` does.
  *
  * The handler matches no route. The router that it is registered on does,
@@ -66,13 +66,13 @@ export const toH3Route = (route: string, base = ""): string => {
  * router.get("/api/users/:id", defineApiaryRoute(apiary, "getUsersById"));
  * ```
  *
- * The service loads the endpoint at the first request, so nothing of the
+ * The engine loads the endpoint at the first request, so nothing of the
  * endpoint loads before.
  *
- * @param apiary - The service.
+ * @param apiary - The engine.
  * @param id - The operation id of the endpoint.
  * @param options - The caller of a request.
- * @throws UnknownEndpointError when the service has no endpoint with the id.
+ * @throws UnknownEndpointError when the engine has no endpoint with the id.
  */
 export const defineApiaryRoute = <B extends Bundle>(
   apiary: Apiary<B>,

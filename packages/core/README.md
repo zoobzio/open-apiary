@@ -1,7 +1,7 @@
 # @open-apiary/core
 
-The runtime. `makeApiary` makes the service of an API over the bundle that
-`apiary build` wrote. `invoke` calls one endpoint, and the service runs it
+The runtime. `makeApiary` makes the engine of an API over the bundle that
+`apiary build` wrote. `invoke` calls one endpoint, and the engine runs it
 for each call. Neither does HTTP. The public [`open-apiary`](../open-apiary)
 package re-exports both.
 
@@ -11,7 +11,7 @@ package re-exports both.
 pnpm add open-apiary zod
 ```
 
-## The service
+## The engine
 
 ```ts
 import bundle from "@acme/api";
@@ -34,14 +34,14 @@ const apiary = makeApiary(bundle, { document });
 | `dispose()`                 | Disposes the singletons that the calls built. A server calls it when it shuts down.           |
 
 The options are `authorize`, the authorization function of every call,
-`document`, `container`, which replaces the container that the service
+`document`, `container`, which replaces the container that the engine
 makes, `onError`, which takes each error that `respond` answers with a
 500 for, and `challenge`, the `WWW-Authenticate` of a 401, such as
 `Bearer`. An id that the bundle lacks is an `UnknownEndpointError`. A
 route module whose default export is not an endpoint is an
 `InvalidRouteModuleError`.
 
-A framework integration is a wrapper around the service. It registers one
+A framework integration is a wrapper around the engine. It registers one
 route for each entry of `endpoints`, turns a request into a raw input and a
 caller, calls `respond`, and sends the status, the headers, and the body.
 
@@ -113,7 +113,7 @@ try {
    Pointer (`pointer`), and what is wrong with it (`detail`).
 3. It opens a lifetime of the container and runs the handler with a context:
    `caller`, `endpoint`, and `resolve`.
-4. It disposes the lifetime, and with it each per-lifetime service that the handler
+4. It disposes the lifetime, and with it each per-lifetime provider that the handler
    resolved, whether the handler returned or threw.
 5. It parses the value with the output validator. A failure is
    `InvalidOutputError`, which is no `ApiaryException`: the fault is in the API.
@@ -123,17 +123,17 @@ validator of the endpoint. `invoke` checks no exception against `withExceptions`
 an `ApiaryException` from the handler propagates as it is, and so does any
 other error. `respond` is what turns them into answers.
 
-## Services
+## Providers
 
 A handler imports the code that it runs the same way everywhere. What it
-gets by name is a service: a contract names it, a class fills the contract,
+gets by name is a provider: a contract names it, a class fills the contract,
 and the handler resolves it.
 
 ```ts
 // src/contracts/users.ts
 export const UsersContract = apiary.contract<Users>("users");
 
-// src/services/users.ts
+// src/providers/users.ts
 export default class MemoryUsers implements Users {
   static readonly contract = UsersContract;
 
@@ -152,27 +152,27 @@ container. A later class takes the contract of an earlier one. A server
 registers nothing:
 
 ```ts
-const service = makeApiary(bundle);
+const engine = makeApiary(bundle);
 ```
 
 The bundle also lists the key of each contract. `check()` throws
 `UnfilledContractsError`, with every key that no class fills. An
-integration calls it when it mounts the service, and each `invoke` and
+integration calls it when it mounts the engine, and each `invoke` and
 `respond` runs it until it passes, so an open contract is an error at
 startup and not at the first resolve of it.
 
 `register` puts a class under a contract in place of the one of the
-bundle. It is for a test, which sets a fake where the service was:
+bundle. It is for a test, which sets a fake where the provider was:
 
 ```ts
-const service = makeApiary(bundle).register(UsersContract, FakeUsers);
+const engine = makeApiary(bundle).register(UsersContract, FakeUsers);
 ```
 
 A class is a singleton unless it has `static readonly perLifetime = true`. A
 singleton is built at the first resolve and kept until `dispose()`. A per-lifetime
-service is built once for each call that resolves it, takes the context of
+provider is built once for each call that resolves it, takes the context of
 the call in its constructor, and is disposed when the handler ends. A
-service that holds a resource has a `dispose` method. The lifetimes, the
+provider that holds a resource has a `dispose` method. The lifetimes, the
 errors, and the container itself are in
 [`@open-apiary/container`](../container).
 
@@ -183,12 +183,12 @@ Every API has a class under `LogContract`, with no code of its own:
 standard output for each entry, with its `level`, its `time`, its
 `message`, and the members of its data.
 
-A service that extends `Service` has the log as `this.log`:
+A provider that extends `Provider` has the log as `this.log`:
 
 ```ts
-import { NotFoundException, Service } from "open-apiary";
+import { NotFoundException, Provider } from "open-apiary";
 
-export default class MemoryUsers extends Service implements Users {
+export default class MemoryUsers extends Provider implements Users {
   static readonly contract = UsersContract;
 
   get(id: string): User {
@@ -211,8 +211,8 @@ A handler has it on its context, as `ctx.log`:
 })
 ```
 
-`Service` is optional: any class with a static `contract` is a service. A
-per-lifetime service extends `Service<Context>` and reads the call from
+`Provider` is optional: any class with a static `contract` is a provider. A
+per-lifetime provider extends `Provider<Context>` and reads the call from
 `this.ctx`. A subclass with a constructor passes the context on with
 `super(ctx)`.
 
@@ -220,9 +220,9 @@ per-lifetime service extends `Service<Context>` and reads the call from
 with `protected override readonly level = "debug"`.
 
 An API replaces the log as it fills any contract: a class under
-`services/` whose static `contract` is `LogContract`. The log is a
+`providers/` whose static `contract` is `LogContract`. The log is a
 singleton, so that a singleton can hold it: a per-lifetime class under the
-contract is a `CaptiveServiceError`.
+contract is a `CaptiveProviderError`.
 
 `invoke` on one endpoint takes the container as an option:
 `invoke(endpoint, raw, caller, { container })`. Without one, no contract

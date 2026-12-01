@@ -65,7 +65,7 @@ const rejection = async (promise: Promise<unknown>): Promise<unknown> => {
   throw new Error("expected a rejection");
 };
 
-describe("the endpoints of a service", () => {
+describe("the endpoints of an engine", () => {
   it("lists the data of each entry, in the order of the bundle, with no loader", () => {
     const apiary = makeApiary(bundle);
     expect(apiary.endpoints).toEqual([
@@ -197,7 +197,7 @@ describe("invoke", () => {
     expect(error).toBeInstanceOf(ForbiddenException);
   });
 
-  it("decides the scopes with the `authorize` of the service", async () => {
+  it("decides the scopes with the `authorize` of the engine", async () => {
     const authorize = vi.fn(() => true);
     const apiary = makeApiary(bundle, { authorize });
     const result = await apiary.invoke(
@@ -332,7 +332,7 @@ const INTERNAL = {
 };
 
 describe("respond, for an error that the endpoint does not declare", () => {
-  /** Makes a service over one endpoint, with an `onError` that records. */
+  /** Makes an engine over one endpoint, with an `onError` that records. */
   const over = (endpoint: AnyEndpoint) => {
     const onError = vi.fn();
     const apiary = makeApiary<Bundle>(
@@ -521,7 +521,7 @@ describe("respond, for an error that the endpoint does not declare", () => {
     expect(onError.mock.calls[0]?.[0]).toBe(gone);
   });
 
-  it("writes the error to the log of the API when the service has no `onError`", async () => {
+  it("writes the error to the log of the API when the engine has no `onError`", async () => {
     const boom = new Error("boom");
     const apiary = makeApiary<Bundle>({
       endpoints: {

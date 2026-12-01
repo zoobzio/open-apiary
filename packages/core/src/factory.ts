@@ -4,7 +4,7 @@ import type {
   BundleEntry,
   Caller,
   Context,
-  ContractedService,
+  ContractedProvider,
   ManifestEntry,
 } from "@open-apiary/schema";
 import type { Apiary, ApiaryOptions, Failure, RawInput, Result } from "./types";
@@ -30,7 +30,7 @@ import {
   UnknownEndpointError,
 } from "./error";
 import { invoke } from "./invoke";
-import { withBase } from "./services";
+import { withBase } from "./providers";
 
 /** The headers of an exception response. */
 const PROBLEM_HEADERS = { "content-type": PROBLEM_TYPE } as const;
@@ -45,8 +45,8 @@ const dataOf = (entry: BundleEntry): ManifestEntry => {
 };
 
 /**
- * Makes an {@link Apiary} service over a bundle. The bundle is the default
- * export of the package that `apiary build` wrote. The service imports
+ * Makes an {@link Apiary} engine over a bundle. The bundle is the default
+ * export of the package that `apiary build` wrote. The engine imports
  * nothing of an endpoint before the first call of it, so a server that never
  * serves a route never loads it.
  *
@@ -65,14 +65,14 @@ const dataOf = (entry: BundleEntry): ManifestEntry => {
  * @param bundle - The bundle.
  * @param options - The authorization function, the OpenAPI document, and
  * the container.
- * @returns The service. Its container holds the services of the bundle: the
+ * @returns The engine. Its container holds the providers of the bundle: the
  * classes that the package and its presets ship for their own contracts.
  */
 export const makeApiary = <B extends Bundle>(
   bundle: B,
   options: ApiaryOptions = {},
 ): Apiary<B> => {
-  /** The container of the service, and the options of each call with it. */
+  /** The container of the engine, and the options of each call with it. */
   const container = options.container ?? makeContainer<Context>();
   const run = { ...options, container };
 
@@ -80,10 +80,10 @@ export const makeApiary = <B extends Bundle>(
   // one of them stays, and a class of the bundle takes its place.
   withBase(container);
 
-  // The services of the bundle fill their contracts. A later class takes
+  // The providers of the bundle fill their contracts. A later class takes
   // the contract of an earlier one, and a registered class takes both.
-  for (const service of bundle.services ?? []) {
-    container.provide(service.contract, service as ContractedService);
+  for (const provider of bundle.providers ?? []) {
+    container.provide(provider.contract, provider as ContractedProvider);
   }
 
   /** Whether a check found a class under every contract of the bundle. */
@@ -153,7 +153,7 @@ export const makeApiary = <B extends Bundle>(
     return invoke(await load(id), raw, caller, run);
   };
 
-  /** The `onError` of a service with none: it writes the error to the log. */
+  /** The `onError` of an engine with none: it writes the error to the log. */
   const write = (error: unknown, failure: Failure): void => {
     container.root
       .resolve(LogContract)
@@ -263,8 +263,8 @@ export const makeApiary = <B extends Bundle>(
     invoke: call as Apiary<B>["invoke"],
     respond,
     check,
-    register: (contract, service) => {
-      container.register(contract, service);
+    register: (contract, provider) => {
+      container.register(contract, provider);
       return apiary;
     },
     dispose: () => container.dispose(),

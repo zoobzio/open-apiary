@@ -24,13 +24,13 @@ export interface OpenApiConfig {
  * ```
  * src/
  *   endpoints/   the endpoints, as the default or the named exports of a file
- *   services/    one service class in each file, as its default export
- *   contracts/   the contracts of the services, as named exports
+ *   providers/   one provider class in each file, as its default export
+ *   contracts/   the contracts of the providers, as named exports
  *   exceptions/  the exception classes of the API, as named exports
  *   types/       the interfaces of the contracts, and any other type
  * ```
  *
- * Each directory is optional. Under `endpoints/` and `services/`, the build
+ * Each directory is optional. Under `endpoints/` and `providers/`, the build
  * skips a file or a directory whose name starts with `_`, and a file named
  * `*.test.*` or `*.spec.*`, so a helper or a test can sit beside the code.
  */
@@ -49,7 +49,7 @@ export interface KitConfig {
    *
    * The build lays the presets down in the order of the list, and the
    * source over them. A later layer replaces an endpoint of an earlier one
-   * with the same operation id, or the same method and route, and a service
+   * with the same operation id, or the same method and route, and a provider
    * of an earlier one for the same contract. The contracts, the exceptions, and
    * the types of every layer are exports of the output.
    *
@@ -130,8 +130,8 @@ export interface Found {
   files: string[];
 }
 
-/** One service that the scan found under `services/`. */
-export interface FoundService {
+/** One provider that the scan found under `providers/`. */
+export interface FoundProvider {
   /** The absolute path of the file. Its default export is the class. */
   file: string;
 
@@ -183,8 +183,8 @@ export interface Kit {
   /** The absolute path of every file under `endpoints/` that the scan imported. */
   files: string[];
 
-  /** The services of the source, in path order. */
-  services?: FoundService[];
+  /** The providers of the source, in path order. */
+  providers?: FoundProvider[];
 
   /** The absolute path of every file under `contracts/`, in path order. */
   contracts?: string[];
@@ -199,9 +199,9 @@ export interface Kit {
   presets?: Preset[];
 
   /**
-   * The key of each contract that the services of the build fill, in key
+   * The key of each contract that the providers of the build fill, in key
    * order: those of the presets and those of the source. Present when the
-   * build has a services module.
+   * build has a providers module.
    */
   provides?: string[];
 

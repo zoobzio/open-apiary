@@ -18,9 +18,9 @@
       "types": "./.dist/contracts.d.mts",
       "import": "./.dist/contracts.mjs"
     },
-    "./services": {
-      "types": "./.dist/services.d.mts",
-      "import": "./.dist/services.mjs"
+    "./providers": {
+      "types": "./.dist/providers.d.mts",
+      "import": "./.dist/providers.mjs"
     },
     "./types": {
       "types": "./.dist/types.d.mts",

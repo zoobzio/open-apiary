@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Contract, Resolver, ServiceClass } from "@open-apiary/container";
+import type { Contract, Resolver, ProviderClass } from "@open-apiary/container";
 import type { DEFINITION, METHODS } from "./constant";
 import type { ApiaryException } from "./exception";
 
@@ -125,15 +125,15 @@ export interface Operation {
 /**
  * The context of one call of a handler. `caller` is who calls, or
  * `undefined` for a request with no caller. `endpoint` names the endpoint.
- * `resolve` returns the service of a contract, from the classes of the API
- * and its presets, and throws when the contract has none. A per-lifetime service
+ * `resolve` returns the provider of a contract, from the classes of the API
+ * and its presets, and throws when the contract has none. A per-lifetime provider
  * is built once for the call, and takes this context in its constructor.
  *
  * ```ts
  * .handle((ctx, input) => ctx.resolve(Users).find(input.path.id))
  * ```
  *
- * `log` is the log of the API: the service under `LogContract`, with no
+ * `log` is the log of the API: the provider under `LogContract`, with no
  * resolve.
  *
  * ```ts
@@ -158,7 +158,7 @@ export interface LogData {
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
 /**
- * The log of an API: the interface of the service under `LogContract`.
+ * The log of an API: the interface of the provider under `LogContract`.
  * Each method writes one entry at its level: a message, and the data that
  * says more of it.
  *
@@ -425,8 +425,8 @@ export interface AnyEndpoint {
 }
 
 /**
- * A service of an API: a class that names the contract it fills. A file
- * under `services/` exports one by default, and the build takes it from
+ * A provider of an API: a class that names the contract it fills. A file
+ * under `providers/` exports one by default, and the build takes it from
  * there. The static `contract` is the contract. The static `perLifetime` is the
  * switch of how long it lives, as for any class of the container: absent or
  * `false`, a singleton; `true`, one for each call.
@@ -441,13 +441,13 @@ export interface AnyEndpoint {
  * }
  * ```
  */
-export type ContractedService<T = unknown> = ServiceClass<T, Context> & {
+export type ContractedProvider<T = unknown> = ProviderClass<T, Context> & {
   readonly contract: Contract<T>;
 };
 
-/** A service of any shape. Every {@link ContractedService} satisfies it. */
+/** A provider of any shape. Every {@link ContractedProvider} satisfies it. */
 // oxlint-disable-next-line typescript/no-explicit-any -- the erased form takes any context
-export type AnyService = (abstract new (ctx: any) => unknown) & {
+export type AnyProvider = (abstract new (ctx: any) => unknown) & {
   readonly contract: Contract<unknown>;
   readonly perLifetime?: boolean;
 };
@@ -474,11 +474,11 @@ export interface Manifest {
   readonly endpoints: readonly ManifestEntry[];
 
   /**
-   * The key of each contract that the services of the package fill, in key
+   * The key of each contract that the providers of the package fill, in key
    * order: those of its presets and its own. Present when the build wrote a
-   * services module: `services.mjs`.
+   * providers module: `providers.mjs`.
    */
-  readonly services?: readonly string[];
+  readonly providers?: readonly string[];
 
   /**
    * The key of each contract of the package, in key order: those of its
@@ -522,15 +522,15 @@ export interface Bundle {
   readonly endpoints: { readonly [id: string]: BundleEntry };
 
   /**
-   * The services of the package: those of its presets, in the order of the
+   * The providers of the package: those of its presets, in the order of the
    * config, then its own. `makeApiary` provides each class to its container
    * in that order, so a later class takes the contract of an earlier one.
    */
-  readonly services?: readonly AnyService[];
+  readonly providers?: readonly AnyProvider[];
 
   /**
    * The key of each contract of the package: those of its presets and its
-   * own. The service of the API checks that a class fills each one.
+   * own. The engine of the API checks that a class fills each one.
    */
   readonly contracts?: readonly string[];
 }

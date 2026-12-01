@@ -47,8 +47,8 @@ export class InvalidConfigError extends Error {
 
 /**
  * Thrown when the source breaks a rule of the kit. Examples are a file under
- * `endpoints/` that exports no endpoint, a file under `services/` that
- * exports no service class, two services for one contract, an endpoint
+ * `endpoints/` that exports no endpoint, a file under `providers/` that
+ * exports no provider class, two providers for one contract, an endpoint
  * with no handler, two endpoints on one method and route, a `path` validator
  * that does not match the parameters of the route, two endpoints with one
  * operation id, an operation id that cannot name a file, and a validator

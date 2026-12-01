@@ -8,12 +8,12 @@ import { page } from "./docs";
 import { defineApiaryRoute, normalize, toH3Route } from "./route";
 
 /**
- * Makes an h3 router over a service. The router has one route for each
- * endpoint of the service, under its method and its path. The service loads
+ * Makes an h3 router over an engine. The router has one route for each
+ * endpoint of the engine, under its method and its path. The engine loads
  * an endpoint at its first request, so a server that never serves a route
  * never loads it.
  *
- * When the service holds a document, the router also serves:
+ * When the engine holds a document, the router also serves:
  *
  * - `GET <base>/openapi.json`, the document.
  * - `GET <base>/docs`, a Scalar page over it.
@@ -30,13 +30,13 @@ import { defineApiaryRoute, normalize, toH3Route } from "./route";
  * prefix: `base` is the prefix. A request that no route takes passes to the
  * next handler of the app, so the app answers the 404.
  *
- * The function checks that a class fills every contract of the service, so
+ * The function checks that a class fills every contract of the engine, so
  * a server fails when it mounts the API, and not at the first request that
  * resolves an open contract.
  *
- * @param apiary - The service.
+ * @param apiary - The engine.
  * @param options - The base path, the caller, and the paths of the document.
- * @throws UnfilledContractsError when a contract of the service has no
+ * @throws UnfilledContractsError when a contract of the engine has no
  * class.
  */
 export const createApiaryRouter = <B extends Bundle>(

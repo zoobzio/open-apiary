@@ -1,10 +1,10 @@
-import type { Caller, ContractedService, Endpoint } from "../src/types";
+import type { Caller, ContractedProvider, Endpoint } from "../src/types";
 
 import { describe, it, expect, expectTypeOf } from "vitest";
 import { z } from "zod";
 
 import { DEFAULT_STATUS, DEFINITION } from "../src/constant";
-import { apiary, isContract, isEndpoint, isService } from "../src/endpoint";
+import { apiary, isContract, isEndpoint, isProvider } from "../src/endpoint";
 import { requiresCaller } from "../src/exception";
 import { Id, NotFound, User } from "./fixture";
 
@@ -282,7 +282,7 @@ describe("isContract", () => {
   });
 });
 
-describe("isService", () => {
+describe("isProvider", () => {
   interface Clock {
     now(): number;
   }
@@ -298,9 +298,9 @@ describe("isService", () => {
       static readonly perLifetime = true;
       now = (): number => 2;
     }
-    expect(isService(SystemClock)).toBe(true);
-    expect(isService(RequestClock)).toBe(true);
-    const typed: ContractedService<Clock> = SystemClock;
+    expect(isProvider(SystemClock)).toBe(true);
+    expect(isProvider(RequestClock)).toBe(true);
+    const typed: ContractedProvider<Clock> = SystemClock;
     expect(typed.contract).toBe(ClockContract);
   });
 
@@ -311,10 +311,10 @@ describe("isService", () => {
     class Wrong {
       static readonly contract = "clock";
     }
-    expect(isService(Bare)).toBe(false);
-    expect(isService(Wrong)).toBe(false);
-    expect(isService({ contract: ClockContract })).toBe(false);
-    expect(isService(undefined)).toBe(false);
+    expect(isProvider(Bare)).toBe(false);
+    expect(isProvider(Wrong)).toBe(false);
+    expect(isProvider({ contract: ClockContract })).toBe(false);
+    expect(isProvider(undefined)).toBe(false);
   });
 
   it("rejects, in the types, a class that does not satisfy its contract", () => {
@@ -323,8 +323,8 @@ describe("isService", () => {
       name = "named";
     }
     // @ts-expect-error -- `Named` has no `now`
-    const typed: ContractedService<Clock> = Named;
-    expect(isService(typed)).toBe(true);
+    const typed: ContractedProvider<Clock> = Named;
+    expect(isProvider(typed)).toBe(true);
   });
 });
 

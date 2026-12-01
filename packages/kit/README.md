@@ -1,6 +1,6 @@
 # @open-apiary/kit
 
-The build kit. `apiary build` takes the endpoints, the services, the
+The build kit. `apiary build` takes the endpoints, the providers, the
 contracts, and the types of an API from the fixed layout of its source
 directory, derives the OpenAPI document, and writes one module for each
 route with a manifest of them.
@@ -17,8 +17,8 @@ pnpm add -D @open-apiary/kit
 apiary.config.ts      the presets, the security scheme, the OpenAPI info
 src/
   endpoints/          the endpoints, as the default or the named exports of a file
-  services/           one service class in each file, as its default export
-  contracts/          the contracts of the services, as named exports
+  providers/          one provider class in each file, as its default export
+  contracts/          the contracts of the providers, as named exports
   exceptions/         the exception classes of the API, as named exports
   types/              the interfaces of the contracts
 ```
@@ -31,7 +31,7 @@ Each directory is optional, and each has one rule:
   kit imports every `.ts`, `.mts`, `.js`, and `.mjs` file under it through
   jiti, at every depth. The route is in the code of the endpoint: the path
   of the file means nothing.
-- `services/` holds one service in each file, as its default export: a
+- `providers/` holds one provider in each file, as its default export: a
   class whose static `contract` is the contract that it fills. Two files
   for one contract fail the build.
 - `contracts/` holds the contracts, as named exports. The build exports
@@ -50,7 +50,7 @@ directory holds, or the build fails and names it.
 
 A file outside the directories of the layout, such as `src/schemas.ts`, is not
 scanned. It reaches the output through the imports of an endpoint or a
-service.
+provider.
 
 ```ts
 // src/types/clock.ts
@@ -64,7 +64,7 @@ import { apiary } from "open-apiary";
 
 export const ClockContract = apiary.contract<Clock>("clock");
 
-// src/services/clock.ts
+// src/providers/clock.ts
 import type { Clock } from "../types/clock";
 import { ClockContract } from "../contracts/clock";
 
@@ -134,7 +134,7 @@ The build writes:
   `status`, `scopes`, and `tags`. A framework integration reads it at build
   time and registers one route for each entry, with no load of the code. It
   also lists the key of each contract of the API, under `contracts`, and
-  of each one that a service fills, under `services`, and the code of each
+  of each one that a provider fills, under `providers`, and the code of each
   exception class, under `exceptions`.
 - `routes/<id>.mjs`, one module for each endpoint. Its default export is
   the endpoint, whatever the name of its export in the source.
@@ -147,8 +147,8 @@ The build writes:
   imports the route module. The bundle itself imports no endpoint.
 - `contracts.mjs`, every contract of the source and of the presets. The
   routes import the same code.
-- `services.mjs`, the list of the service classes of the presets and of
-  the source. The bundle holds the same list under `services`, and
+- `providers.mjs`, the list of the provider classes of the presets and of
+  the source. The bundle holds the same list under `providers`, and
   `makeApiary` provides each class to its container.
 - `exceptions.mjs`, every exception class of the source and of the presets. An
   endpoint of a later layer imports one to throw it and to declare it.
@@ -176,9 +176,9 @@ where an entry points, so a package can hold a build under a sub-path:
       "types": "./.dist/contracts.d.mts",
       "import": "./.dist/contracts.mjs"
     },
-    "./services": {
-      "types": "./.dist/services.d.mts",
-      "import": "./.dist/services.mjs"
+    "./providers": {
+      "types": "./.dist/providers.d.mts",
+      "import": "./.dist/providers.mjs"
     },
     "./types": {
       "types": "./.dist/types.d.mts",
@@ -213,10 +213,10 @@ layer over them. The build takes from each preset:
   the preset again, so the output holds no copy of the preset. The document
   is derived again from the endpoints, so their scopes bind to the
   `security` scheme of this config.
-- **Its services.** The classes that the preset ships fill its contracts in
-  one container, so a handler of the source resolves a service of a preset
+- **Its providers.** The classes that the preset ships fill its contracts in
+  one container, so a handler of the source resolves a provider of a preset
   as the handlers of the preset do, and gets the same instance. A handler
-  of the preset resolves a service of the source the same way.
+  of the preset resolves a provider of the source the same way.
 - **Its contracts, its exceptions, and its types.** `contracts.mjs`,
   `exceptions.mjs`, and `types.d.mts` export
   them with those of the source, so a later layer imports each from one
@@ -224,10 +224,10 @@ layer over them. The build takes from each preset:
 
 A later layer takes a contract of an earlier one. To fill a contract that a
 preset leaves open, or to replace the class that it ships, put a class
-under `services/`:
+under `providers/`:
 
 ```ts
-// src/services/mailer.ts
+// src/providers/mailer.ts
 import type { Mailer } from "@acme/auth-api/types";
 import { MailerContract } from "@acme/auth-api/contracts";
 
@@ -252,7 +252,7 @@ presets and no more.
 
 A preset is a dependency or a peer dependency of the project, since the
 output imports it. Its `exports` list `./manifest.json`, `./routes/*`, and,
-when the build wrote them, `./services`, `./contracts`, `./exceptions`, and
+when the build wrote them, `./providers`, `./contracts`, `./exceptions`, and
 `./types`.
 A preset takes `open-apiary` and `zod` as peer dependencies, so the server
 runs one copy of each. A contract that a preset leaves open, such as a
@@ -260,7 +260,7 @@ database, is for the server to register a class under, as with any API.
 
 A preset can be a sub-path of a package, so one package ships several
 APIs. `presets: ["@acme/apis/auth"]` takes the build that `@acme/apis`
-lists under `./auth/manifest.json`, `./auth/routes/*`, `./auth/services`,
+lists under `./auth/manifest.json`, `./auth/routes/*`, `./auth/providers`,
 and `./auth/contracts` of its `exports`. The dependency is the package,
 `@acme/apis`.
 
@@ -274,7 +274,7 @@ The build fails with `InvalidSourceError` when:
 
 - a file under `endpoints/` exports no endpoint, or has a default export
   that is not one;
-- a file under `services/` has no class with a static `contract` as its
+- a file under `providers/` has no class with a static `contract` as its
   default export, or two files fill one contract;
 - a file under `contracts/` exports no contract, exports one by default, or
   shares the name of an export or the key of a contract with another file;
@@ -320,6 +320,6 @@ is a breaking change of the package.
 `generate(config, { cwd })` runs the scan and the validation and returns
 the endpoints and the document. It writes nothing. `build({ root, config })`
 runs the whole build. `derive`, `entry`, `manifest`, `scan`,
-`scanServices`, `scanContracts`, `validateConfig`, and `validateSource` are
+`scanProviders`, `scanContracts`, `validateConfig`, and `validateSource` are
 the steps. `exportsOf` and `checkExports` are those of the `package.json`.
 `readPresets`, `loadPreset`, and `compose` are those of the presets.

@@ -1,12 +1,12 @@
 import type { Container, Resolver } from "./types";
 
-import { ContainerService } from "./container";
+import { ContainerProvider } from "./container";
 
 /**
  * Makes a container. A server registers one class for each contract, and
  * opens one lifetime for each unit of work. The container builds nothing at
  * `register`: a singleton is built at its first resolve, and a perLifetime
- * service at its first resolve in each lifetime.
+ * provider at its first resolve in each lifetime.
  *
  * ```ts
  * const container = makeContainer<Context>()
@@ -21,4 +21,4 @@ import { ContainerService } from "./container";
  * @returns The container.
  */
 export const makeContainer = <C extends Resolver = Resolver>(): Container<C> =>
-  new ContainerService<C>();
+  new ContainerProvider<C>();

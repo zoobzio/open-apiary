@@ -23,7 +23,7 @@ describe("validateConfig", () => {
     const expected = {
       source: join(PROJECT, "src"),
       endpoints: join(PROJECT, "src", "endpoints"),
-      services: join(PROJECT, "src", "services"),
+      providers: join(PROJECT, "src", "providers"),
       contracts: join(PROJECT, "src", "contracts"),
       types: join(PROJECT, "src", "types"),
       outDir: ".dist",
@@ -83,7 +83,7 @@ describe("validateConfig", () => {
     ).toEqual(['`presets` lists "@acme/a" twice']);
   });
 
-  it.each(["contracts", "services"])(
+  it.each(["contracts", "providers"])(
     "rejects `%s`, which the layout of the source replaced",
     (key) => {
       const error = thrown(

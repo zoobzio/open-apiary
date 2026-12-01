@@ -76,5 +76,5 @@ export const endpoints = {
 /** The bundle of the tests, in the shape that `apiary build` writes. */
 export const bundle = mockBundle(endpoints);
 
-/** The service of the tests, with the document. */
+/** The engine of the tests, with the document. */
 export default mockApiary(endpoints, { document: DOCUMENT });

@@ -3,8 +3,8 @@ import type { Bundle, Context } from "@open-apiary/schema";
 
 import {
   DisposedError,
-  DuplicateServiceError,
-  UnregisteredServiceError,
+  DuplicateProviderError,
+  UnregisteredProviderError,
   makeContainer,
 } from "@open-apiary/container";
 import { ConflictException, apiary as define } from "@open-apiary/schema";
@@ -22,7 +22,7 @@ interface Counter {
 }
 const Counter = define.contract<Counter>("counter");
 
-/** What one call knows of itself: a per-lifetime service. */
+/** What one call knows of itself: a per-lifetime provider. */
 interface Trace {
   describe(): string;
 }
@@ -99,8 +99,8 @@ const bundle = {
   },
 } satisfies Bundle;
 
-describe("a service with registered classes", () => {
-  it("resolves a per-lifetime service once for a call, and again for the next", async () => {
+describe("an engine with registered classes", () => {
+  it("resolves a per-lifetime provider once for a call, and again for the next", async () => {
     log.length = 0;
     const apiary = makeApiary(bundle)
       .register(Counter, MemoryCounter)
@@ -111,7 +111,7 @@ describe("a service with registered classes", () => {
       trace: "getTrace #1 by anonymous",
       same: true,
     });
-    // The per-lifetime service ends with the call. The singleton stays.
+    // The per-lifetime provider ends with the call. The singleton stays.
     expect(log).toEqual(["trace 1 disposed"]);
 
     const second = await apiary.invoke(
@@ -144,18 +144,20 @@ describe("a service with registered classes", () => {
       MemoryCounter,
     );
     const call = apiary.invoke("getTrace", {}, anonymous);
-    await expect(call).rejects.toThrow(UnregisteredServiceError);
+    await expect(call).rejects.toThrow(UnregisteredProviderError);
     await expect(call).rejects.toMatchObject({ key: "trace" });
     // `respond` answers with a 500 and reports the error.
     const result = await apiary.respond("getTrace", {}, anonymous);
     expect(result.status).toBe(500);
-    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UnregisteredServiceError);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(
+      UnregisteredProviderError,
+    );
   });
 
   it("rejects a second class under one contract", () => {
     const apiary = makeApiary(bundle).register(Counter, MemoryCounter);
     expect(() => apiary.register(Counter, MemoryCounter)).toThrow(
-      DuplicateServiceError,
+      DuplicateProviderError,
     );
   });
 
@@ -164,7 +166,7 @@ describe("a service with registered classes", () => {
     makeApiary(bundle).register(Counter, CallTrace);
   });
 
-  it("disposes the singletons with the service", async () => {
+  it("disposes the singletons with the engine", async () => {
     log.length = 0;
     const apiary = makeApiary(bundle)
       .register(Counter, MemoryCounter)
@@ -196,9 +198,9 @@ describe("invoke with one endpoint", () => {
     expect(body).toEqual({ trace: "getTrace #1 by anonymous", same: true });
   });
 
-  it("has no service without a container", async () => {
+  it("has no provider without a container", async () => {
     await expect(invoke(trace, {}, anonymous)).rejects.toThrow(
-      UnregisteredServiceError,
+      UnregisteredProviderError,
     );
   });
 
@@ -223,7 +225,7 @@ describe("invoke with one endpoint", () => {
   });
 });
 
-describe("a service over a bundle with services", () => {
+describe("an engine over a bundle with providers", () => {
   /** A counter that starts high, so a test tells it from the other. */
   class HighCounter implements Counter {
     private count = 100;
@@ -233,7 +235,7 @@ describe("a service over a bundle with services", () => {
     }
   }
 
-  /** The classes as files under `services/` export them. */
+  /** The classes as files under `providers/` export them. */
   class ShippedHigh extends HighCounter {
     static readonly contract = Counter;
   }
@@ -246,7 +248,7 @@ describe("a service over a bundle with services", () => {
 
   const shipped = {
     ...bundle,
-    services: [ShippedHigh, ShippedCounter, ShippedTrace],
+    providers: [ShippedHigh, ShippedCounter, ShippedTrace],
     contracts: ["counter", "trace"],
   } satisfies Bundle;
 
@@ -277,7 +279,7 @@ describe("a service over a bundle with services", () => {
   it("fails the check, and each call, with every contract that no class fills", async () => {
     const open = {
       ...bundle,
-      services: [ShippedCounter],
+      providers: [ShippedCounter],
       contracts: ["counter", "mailer", "trace"],
     } satisfies Bundle;
     const onError = vi.fn();

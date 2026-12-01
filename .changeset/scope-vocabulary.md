@@ -26,7 +26,7 @@ before.
 for the unit of work of one call, and gives it up for "lifetime":
 
 - the type `Scope` is `Lifetime`, and its class `ScopeService` is
-  `LifetimeService`;
+  `LifetimeProvider`;
 - `container.scope(base)` is `container.lifetime(base)`;
 - `static readonly scoped = true` on a service class is
   `static readonly perLifetime = true`;

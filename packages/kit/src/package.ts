@@ -9,7 +9,7 @@ import {
   MANIFEST,
   OPENAPI,
   ROUTES,
-  SERVICES,
+  PROVIDERS,
   TYPES,
 } from "./constant";
 import { InvalidPackageError } from "./error";
@@ -24,7 +24,7 @@ const moduleOf = (out: string, name: string) => ({
 /**
  * The `exports` of the `package.json` of a build: one entry for each file
  * that the build writes and a consumer imports. The bundle is `.`, a route
- * module is `./routes/<id>`, and the contracts, the services, the exceptions, and the
+ * module is `./routes/<id>`, and the contracts, the providers, the exceptions, and the
  * types are there when the build has them.
  *
  * @param kit - The validated build.
@@ -38,7 +38,7 @@ export const exportsOf = (kit: Kit): Record<string, unknown> => {
       [`./${CONTRACTS}`]: moduleOf(out, CONTRACTS),
     }),
     ...(kit.provides !== undefined && {
-      [`./${SERVICES}`]: moduleOf(out, SERVICES),
+      [`./${PROVIDERS}`]: moduleOf(out, PROVIDERS),
     }),
     ...(kit.raises !== undefined && {
       [`./${EXCEPTIONS}`]: moduleOf(out, EXCEPTIONS),

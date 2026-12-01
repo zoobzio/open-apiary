@@ -3,7 +3,7 @@ import type {
   Found,
   FoundContracts,
   FoundExceptions,
-  FoundService,
+  FoundProvider,
   GenerateOptions,
   Kit,
   KitConfig,
@@ -26,8 +26,8 @@ import {
   manifest,
   named,
   routeFile,
-  services as servicesModule,
-  servicesPath,
+  providers as providersModule,
+  providersPath,
   types as typesModule,
   typesPath,
 } from "./emit";
@@ -39,7 +39,7 @@ import {
   scan,
   scanContracts,
   scanExceptions,
-  scanServices,
+  scanProviders,
   walk,
 } from "./scan";
 import { json, record } from "./util";
@@ -78,7 +78,7 @@ const identity = async (
  * bundle, such as a framework module, calls this one.
  *
  * The scan follows the layout of the source directory: the endpoints that
- * each file under `endpoints/` exports, a service class in each file under `services/`,
+ * each file under `endpoints/` exports, a provider class in each file under `providers/`,
  * the contracts under `contracts/`, the exception classes under `exceptions/`, and
  * the types under `types/`.
  *
@@ -113,10 +113,10 @@ export const generate = async (
   );
   const openapi = derive(endpoints, config, options, root);
 
-  const services: FoundService[] =
-    paths.services === undefined
+  const providers: FoundProvider[] =
+    paths.providers === undefined
       ? []
-      : await scanServices(paths.services, root);
+      : await scanProviders(paths.providers, root);
   const contracts: FoundContracts =
     paths.contracts === undefined
       ? { files: [], keys: [] }
@@ -129,7 +129,7 @@ export const generate = async (
 
   /** The keys of the presets and of the source, with no key twice, in order. */
   const keysOf = (
-    kind: "services" | "contracts" | "exceptions",
+    kind: "providers" | "contracts" | "exceptions",
     own: string[],
   ): string[] =>
     [
@@ -140,7 +140,7 @@ export const generate = async (
     ].sort();
   /** Whether the source or a preset has a module of the kind. */
   const has = (
-    kind: "services" | "contracts" | "exceptions" | "types",
+    kind: "providers" | "contracts" | "exceptions" | "types",
     own: unknown[],
   ) =>
     own.length > 0 ||
@@ -152,15 +152,15 @@ export const generate = async (
     root,
     outDir,
     files: found.files,
-    ...(services.length > 0 && { services }),
+    ...(providers.length > 0 && { providers }),
     ...(contracts.files.length > 0 && { contracts: contracts.files }),
     ...(exceptions.files.length > 0 && { exceptions: exceptions.files }),
     ...(types.length > 0 && { types }),
     ...(presets.length > 0 && { presets }),
-    ...(has("services", services) && {
+    ...(has("providers", providers) && {
       provides: keysOf(
-        "services",
-        services.map(({ key }) => key),
+        "providers",
+        providers.map(({ key }) => key),
       ),
     }),
     ...(has("contracts", contracts.files) && {
@@ -230,9 +230,9 @@ export const build = async (options: BuildOptions = {}): Promise<Output> => {
       await write(routeFile(root, endpoint), reexport);
     }
   }
-  const services = servicesModule(kit);
-  if (services !== undefined) {
-    await write(join(root, servicesPath()), services);
+  const providers = providersModule(kit);
+  if (providers !== undefined) {
+    await write(join(root, providersPath()), providers);
   }
   const contracts = contractsModule(kit);
   if (contracts !== undefined) {

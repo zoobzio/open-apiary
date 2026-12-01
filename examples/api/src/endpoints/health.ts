@@ -4,7 +4,7 @@ import { z } from "zod";
 
 /**
  * Reports that the API is up, with the time of the server. The clock is a
- * service of the preset: the preset names it by contract and ships its
+ * provider of the preset: the preset names it by contract and ships its
  * class, and a handler of this API resolves the same one.
  */
 export default apiary

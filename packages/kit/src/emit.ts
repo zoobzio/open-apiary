@@ -10,7 +10,7 @@ import {
   ENTRY,
   EXCEPTIONS,
   ROUTES,
-  SERVICES,
+  PROVIDERS,
   TYPES,
 } from "./constant";
 
@@ -47,7 +47,7 @@ const entryOf = (endpoint: Identified): ManifestEntry => {
  * build writes it as `manifest.json`. A framework integration reads it at
  * build time and registers one route for each entry, so it learns the routes
  * with no load of the code of the package. It also lists the contracts of
- * the build, those that a service fills, and the codes of its exception
+ * the build, those that a provider fills, and the codes of its exception
  * classes, and says whether the build
  * wrote a types module.
  *
@@ -55,7 +55,7 @@ const entryOf = (endpoint: Identified): ManifestEntry => {
  */
 export const manifest = (kit: Kit): Manifest => ({
   endpoints: kit.endpoints.map(entryOf),
-  ...(kit.provides !== undefined && { services: kit.provides }),
+  ...(kit.provides !== undefined && { providers: kit.provides }),
   ...(kit.declares !== undefined && { contracts: kit.declares }),
   ...(kit.raises !== undefined && { exceptions: kit.raises }),
   ...(kit.typed === true && { types: true }),
@@ -64,28 +64,28 @@ export const manifest = (kit: Kit): Manifest => ({
 /** The names of the presets of a build that have a module of the given kind. */
 const presetsWith = (
   kit: Kit,
-  kind: "services" | "contracts" | "exceptions" | "types",
+  kind: "providers" | "contracts" | "exceptions" | "types",
 ): string[] =>
   (kit.presets ?? [])
     .filter((preset) => preset.manifest[kind] !== undefined)
     .map((preset) => preset.name);
 
 /**
- * The type of a service class, as the services module writes it. The module
+ * The type of a provider class, as the providers module writes it. The module
  * imports nothing of the library, so the type is spelled out. The annotation
  * keeps the declaration of the list free of the name of each class, which a
  * class of a preset would not let it export.
  */
-const SERVICE_TYPE = [
-  "// oxlint-disable-next-line typescript/no-explicit-any -- a service takes the context of its lifetime",
-  "type Service = (abstract new (ctx: any) => unknown) & {",
+const PROVIDER_TYPE = [
+  "// oxlint-disable-next-line typescript/no-explicit-any -- a provider takes the context of its lifetime",
+  "type Provider = (abstract new (ctx: any) => unknown) & {",
   "  readonly contract: { readonly key: string };",
   "  readonly perLifetime?: boolean;",
   "};",
 ];
 
-/** The path of the generated services module, relative to the project root. */
-export const servicesPath = (): string => join(ENTRY_DIR, `${SERVICES}.ts`);
+/** The path of the generated providers module, relative to the project root. */
+export const providersPath = (): string => join(ENTRY_DIR, `${PROVIDERS}.ts`);
 
 /** The path of the generated contracts module, relative to the project root. */
 export const contractsPath = (): string => join(ENTRY_DIR, `${CONTRACTS}.ts`);
@@ -97,41 +97,41 @@ export const exceptionsPath = (): string => join(ENTRY_DIR, `${EXCEPTIONS}.ts`);
 export const typesPath = (): string => join(ENTRY_DIR, `${TYPES}.ts`);
 
 /**
- * Makes the source of the services module, or nothing for a build with no
- * services. The default export of the module is the list of the service
+ * Makes the source of the providers module, or nothing for a build with no
+ * providers. The default export of the module is the list of the provider
  * classes of the build: those of each preset, in the order of the config,
- * then the default export of each file under `services/`. A later class
- * takes the contract of an earlier one. The services module of a preset is
+ * then the default export of each file under `providers/`. A later class
+ * takes the contract of an earlier one. The providers module of a preset is
  * such a list already, so a chain of presets stays flat.
  *
  * @param kit - The validated build.
  */
-export const services = (kit: Kit): string | undefined => {
+export const providers = (kit: Kit): string | undefined => {
   if (kit.provides === undefined) {
     return undefined;
   }
   const from = join(kit.root, ENTRY_DIR);
   const lines: string[] = [BANNER, ""];
   const items: string[] = [];
-  for (const [index, name] of presetsWith(kit, "services").entries()) {
+  for (const [index, name] of presetsWith(kit, "providers").entries()) {
     lines.push(
-      `import preset${index} from ${JSON.stringify(`${name}/${SERVICES}`)};`,
+      `import preset${index} from ${JSON.stringify(`${name}/${PROVIDERS}`)};`,
     );
     items.push(`...preset${index}`);
   }
-  for (const [index, { file }] of (kit.services ?? []).entries()) {
+  for (const [index, { file }] of (kit.providers ?? []).entries()) {
     lines.push(
-      `import service${index} from ${JSON.stringify(specifier(from, file))};`,
+      `import provider${index} from ${JSON.stringify(specifier(from, file))};`,
     );
-    items.push(`service${index}`);
+    items.push(`provider${index}`);
   }
   lines.push(
     "",
-    ...SERVICE_TYPE,
+    ...PROVIDER_TYPE,
     "",
-    `const services: readonly Service[] = [${items.join(", ")}];`,
+    `const providers: readonly Provider[] = [${items.join(", ")}];`,
     "",
-    "export default services;",
+    "export default providers;",
   );
   return `${lines.join("\n")}\n`;
 };
@@ -259,9 +259,9 @@ export const named = (
  * holds no validator and no handler. The bundler takes each source file as an
  * input of its own, so each `load` resolves to a route module. The
  * declaration of the bundle carries the type of each endpoint through the
- * type of its `load`. A build with services also imports the services module
+ * type of its `load`. A build with providers also imports the providers module
  * and exports its list in the bundle. A build with contracts lists their
- * keys in the bundle, so the service of the API checks that a class fills
+ * keys in the bundle, so the engine of the API checks that a class fills
  * each one.
  *
  * @param kit - The validated build.
@@ -270,7 +270,7 @@ export const entry = (kit: Kit): string => {
   const from = join(kit.root, ENTRY_DIR);
   const lines: string[] = [BANNER, ""];
   if (kit.provides !== undefined) {
-    lines.push(`import services from "./${SERVICES}";`, "");
+    lines.push(`import providers from "./${PROVIDERS}";`, "");
   }
   lines.push("export const endpoints = {");
 
@@ -290,8 +290,8 @@ export const entry = (kit: Kit): string => {
   lines.push("");
   const members = ["endpoints"];
   if (kit.provides !== undefined) {
-    lines.push("export { services };", "");
-    members.push("services");
+    lines.push("export { providers };", "");
+    members.push("providers");
   }
   if (kit.declares !== undefined) {
     lines.push(

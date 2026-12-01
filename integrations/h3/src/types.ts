@@ -18,7 +18,7 @@ export interface RouteOptions {
  * - `base` is the prefix of every route, such as `/api`. The default is the
  *   root.
  * - `openapi` is the path of the document under `base`. The default is
- *   `/openapi.json`. `false` serves no document. A service with no document
+ *   `/openapi.json`. `false` serves no document. An engine with no document
  *   serves none either.
  * - `docs` is the path of the Scalar page under `base`. The default is
  *   `/docs`. `false` serves no page, and so does `openapi: false`.

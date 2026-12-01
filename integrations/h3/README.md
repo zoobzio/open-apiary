@@ -1,6 +1,6 @@
 # @open-apiary/h3
 
-The h3 integration for open-apiary. It wraps the service that `makeApiary`
+The h3 integration for open-apiary. It wraps the engine that `makeApiary`
 makes: one event handler for one endpoint of it, and a router for all of
 them. The Nuxt module is built on it.
 
@@ -10,7 +10,7 @@ them. The Nuxt module is built on it.
 pnpm add @open-apiary/h3 open-apiary h3 @acme/api
 ```
 
-## A router over a service
+## A router over an engine
 
 ```ts
 import bundle from "@acme/api";
@@ -25,9 +25,9 @@ const app = createApp();
 app.use(createApiaryRouter(apiary, { base: "/api" }));
 ```
 
-The router has one route for each endpoint of the service, under its method
-and its path. The service imports an endpoint at its first request, so a
-server loads only the routes that it serves. When the service holds a
+The router has one route for each endpoint of the engine, under its method
+and its path. The engine imports an endpoint at its first request, so a
+server loads only the routes that it serves. When the engine holds a
 document, the router also serves:
 
 - `GET <base>/openapi.json`, the document.
@@ -49,12 +49,12 @@ router.get(
 ```
 
 The handler reads the path parameters of the router, the query, the
-headers, and the body, and hands them to the service with the caller of the
-request. What the service answers becomes the response: the status and the
+headers, and the body, and hands them to the engine with the caller of the
+request. What the engine answers becomes the response: the status and the
 body of the endpoint, or the problem details object of an exception, as
 `application/problem+json`. An error that the endpoint does not declare is
-a 500, which the service hands to its `onError`: no error of an endpoint
-reaches h3. An id that the service lacks throws when the handler is made.
+a 500, which the engine hands to its `onError`: no error of an endpoint
+reaches h3. An id that the engine lacks throws when the handler is made.
 
 `toH3Route` turns the route of an endpoint into a route of the h3 router:
 `/users/{id}` becomes `/users/:id`.
@@ -69,8 +69,8 @@ reaches h3. An id that the service lacks throws when the handler is made.
 | `docs`    | `/docs`                       | The path of the Scalar page under `base`. `false` serves no page.          |
 
 `defineApiaryRoute` takes `caller`. `createApiaryRouter` takes all of them.
-The authorization function and the document are options of `makeApiary`: a
-service with no document serves no document and no page.
+The authorization function and the document are options of `makeApiary`: an
+engine with no document serves no document and no page.
 
 ## The caller
 

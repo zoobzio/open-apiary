@@ -23,21 +23,21 @@ export default defineNuxtConfig({
   `./manifest.json`, `./openapi.json`, and `./routes/*`.
 - `base` is the path the API mounts at. The default is `/api`.
 
-The app registers no service. The package holds the classes of the API and
-of its presets, under its `services/`, and the module hands them to the
-service.
+The app registers no provider. The package holds the classes of the API and
+of its presets, under its `providers/`, and the module hands them to the
+engine.
 
 The module reads the manifest of the package at build time. It makes one
-`Apiary` service for the server, in a virtual module, over the data of the
+`Apiary` engine for the server, in a virtual module, over the data of the
 manifest and one dynamic import for each route module of the package. Then
 it registers:
 
 - One lazy server handler for each endpoint, under its method and its
   route: `GET /users/{id}` is `GET <base>/users/:id`. The handler is the
-  `defineApiaryRoute` of `@open-apiary/h3` over the service. Nitro writes
-  one chunk for each endpoint, and the service loads it at the first
+  `defineApiaryRoute` of `@open-apiary/h3` over the engine. Nitro writes
+  one chunk for each endpoint, and the engine loads it at the first
   request to its route. The handler reads the path parameters, the query,
-  the headers, and the body, and the service runs the call. An exception that
+  the headers, and the body, and the engine runs the call. An exception that
   the endpoint declares becomes a response with its status and its problem
   details object, as `application/problem+json`. Any other error is a 500.
 - `GET <base>/openapi.json`, the document of the package.
@@ -46,11 +46,11 @@ it registers:
   module leaves it out when the base is the root, where it would take the
   pages of the app.
 
-When the manifest lists services, the module also imports `<package>/services`
-and hands the list to the service, so the classes that the API and its
-presets ship fill their contracts. The package then exports `./services`.
+When the manifest lists providers, the module also imports `<package>/providers`
+and hands the list to the engine, so the classes that the API and its
+presets ship fill their contracts. The package then exports `./providers`.
 When the manifest lists contracts, the server checks that a class fills
-each one as it makes the service, and fails with `UnfilledContractsError`
+each one as it makes the engine, and fails with `UnfilledContractsError`
 for those that none does.
 
 The module reads the built package, so run `apiary build` before the build
@@ -92,7 +92,7 @@ export default {
 - `challenge` is the `WWW-Authenticate` of a 401.
 - `authorize` decides whether a caller may call an endpoint with scopes.
   The default requires every scope of the endpoint.
-- `onError` takes each error that the service answers with a 500 for.
+- `onError` takes each error that the engine answers with a 500 for.
 
 ## The caller
 
