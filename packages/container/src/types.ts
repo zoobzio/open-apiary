@@ -32,7 +32,7 @@ export interface Resolver {
  * once: at the end of the scope for a scoped service, and when the container
  * is disposed for a singleton.
  */
-export interface Service {
+export interface Disposal {
   dispose?: () => void | Promise<void>;
 }
 
@@ -119,6 +119,13 @@ export interface Container<C extends Resolver = Resolver> {
 
   /** Whether a class is registered or provided under the contract. */
   has: (contract: Contract<unknown>) => boolean;
+
+  /**
+   * The resolver of the singletons: what a singleton takes in its
+   * constructor. It resolves outside a scope, so its `resolve` throws
+   * `CaptiveServiceError` for a scoped service.
+   */
+  readonly root: Resolver;
 
   /**
    * Opens a scope. `base` is the context of the scope less its `resolve`,

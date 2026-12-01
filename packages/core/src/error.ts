@@ -71,6 +71,24 @@ export class InvalidExtensionsError extends Error {
 }
 
 /**
+ * Reported by `respond` when the headers of a thrown error fail the
+ * validator of its class. The answer of the call is a 500. `id` holds the
+ * operation id, and `cause` the error of the handler.
+ */
+export class InvalidHeadersError extends Error {
+  readonly id: string;
+
+  constructor(id: string, cause: ApiaryError, reason: string) {
+    super(
+      `the endpoint "${id}" threw the error "${cause.code}" with headers that its class rejects — ${reason}`,
+      { cause },
+    );
+    this.name = "InvalidHeadersError";
+    this.id = id;
+  }
+}
+
+/**
  * Thrown by an {@link Apiary} service for an id that names no endpoint of
  * its bundle. `id` holds the operation id.
  */

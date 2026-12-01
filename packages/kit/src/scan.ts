@@ -1,4 +1,4 @@
-import type { Found, FoundContracts, FoundService } from "./types";
+import type { Found, FoundContracts, FoundErrors, FoundService } from "./types";
 
 import { readdir } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
@@ -6,6 +6,7 @@ import { extname, join, relative } from "node:path";
 import {
   isContract,
   isEndpoint,
+  isErrorClass,
   isService,
   DEFINITION,
 } from "@open-apiary/schema";
@@ -13,6 +14,7 @@ import { createJiti } from "jiti";
 
 import { EXTENSIONS } from "./constant";
 import { InvalidSourceError } from "./error";
+import { checkError } from "./openapi";
 import { record } from "./util";
 
 /** A file name of a test: `users.test.ts`, `users.spec.mjs`. */
@@ -230,4 +232,77 @@ export const scanContracts = async (
     throw new InvalidSourceError(issues);
   }
   return { files, keys: [...keys.keys()].sort() };
+};
+
+/**
+ * Imports every file under the errors directory and reads the error
+ * classes that each one exports: what `apiary.error` makes, or a subclass
+ * of it. The build exports every export of every file from one module, so
+ * a name is exported once. Each class is checked here, whether an endpoint
+ * declares it or not.
+ *
+ * @param dir - The absolute errors directory.
+ * @param root - The absolute project root. Issues name files relative to it.
+ * @throws InvalidSourceError when a file exports no error class, exports
+ * one by default, shares the name of an export or the code of an error
+ * with another file, or exports a class that breaks a rule of
+ * `apiary.error`.
+ */
+export const scanErrors = async (
+  dir: string,
+  root: string = dir,
+): Promise<FoundErrors> => {
+  const jiti = importer();
+  const files = await walk(dir);
+  const names = new Map<string, string>();
+  const codes = new Map<string, string>();
+  const issues: string[] = [];
+  for (const file of files) {
+    const where = relative(root, file);
+    const module = await jiti.import<unknown>(file);
+    let count = 0;
+    for (const [name, value] of Object.entries(record(module) ? module : {})) {
+      if (name === "default") {
+        if (isErrorClass(value)) {
+          issues.push(
+            `${where}: the error "${value.code}" is the default export — export it by name, since an endpoint imports it by name`,
+          );
+        }
+        continue;
+      }
+      const other = names.get(name);
+      if (other !== undefined) {
+        issues.push(`${where}: the export \`${name}\` is also in ${other}`);
+      } else {
+        names.set(name, where);
+      }
+      if (!isErrorClass(value)) {
+        continue;
+      }
+      count += 1;
+      try {
+        checkError(value);
+      } catch (error) {
+        issues.push(`${where}: ${(error as Error).message}`);
+        continue;
+      }
+      const holder = codes.get(value.code);
+      if (holder !== undefined) {
+        issues.push(
+          `${where}: the error code "${value.code}" is also used in ${holder}`,
+        );
+      } else {
+        codes.set(value.code, where);
+      }
+    }
+    if (count === 0) {
+      issues.push(
+        `${where}: the file exports no error — export a class that extends \`apiary.error()\` by name, or start the name of a helper with "_"`,
+      );
+    }
+  }
+  if (issues.length > 0) {
+    throw new InvalidSourceError(issues);
+  }
+  return { files, codes: [...codes.keys()].sort() };
 };

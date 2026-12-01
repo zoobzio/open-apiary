@@ -6,6 +6,8 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ServiceUnavailableError,
+  TooManyRequestsError,
 } from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -483,6 +485,54 @@ describe("derive", () => {
         },
       },
     });
+  });
+
+  it("lists the headers that the class of an error declares", () => {
+    const responses = operationOf(
+      document([
+        identifiedOf(
+          listUsers.withErrors(TooManyRequestsError, ServiceUnavailableError),
+          "src/list.ts",
+        ),
+      ]),
+      "/users",
+      "get",
+    ).responses as Record<string, { headers?: unknown }>;
+    expect(responses[429]?.headers).toEqual({
+      "retry-after": { required: true, schema: { type: "string" } },
+    });
+    expect(responses[503]?.headers).toEqual({
+      "retry-after": { required: false, schema: { type: "string" } },
+    });
+    expect(responses[500]).not.toHaveProperty("headers");
+  });
+
+  it("requires a header of a status only when each of its errors does", () => {
+    class Throttled extends apiary.error("throttled", 429) {}
+    const responses = operationOf(
+      document([
+        identifiedOf(
+          listUsers.withErrors(TooManyRequestsError, Throttled),
+          "src/list.ts",
+        ),
+      ]),
+      "/users",
+      "get",
+    ).responses as Record<string, { headers?: unknown }>;
+    expect(responses[429]?.headers).toEqual({
+      "retry-after": { required: false, schema: { type: "string" } },
+    });
+  });
+
+  it("rejects a header that is not in lower case, or that the problem sets", () => {
+    for (const name of ["Retry-After", "content-type"]) {
+      class Odd extends apiary.error("odd", 429, {
+        headers: z.object({ [name]: z.string() }),
+      }) {}
+      expect(() =>
+        document([identifiedOf(listUsers.withErrors(Odd), "src/list.ts")]),
+      ).toThrow(`cannot have the header \`${name}\``);
+    }
   });
 
   it("adds the 400 of an endpoint with a validator and the 403 of one with scopes", () => {

@@ -8,6 +8,7 @@ import { operationId, requiresCaller } from "@open-apiary/schema";
 import {
   CONTRACTS,
   ENDPOINTS,
+  ERRORS,
   OUT_DIR,
   SERVICES,
   SOURCE,
@@ -31,6 +32,9 @@ export interface ResolvedPaths {
 
   /** The absolute contracts directory, when the source has one. */
   contracts?: string;
+
+  /** The absolute errors directory, when the source has one. */
+  errors?: string;
 
   /** The absolute types directory, when the source has one. */
   types?: string;
@@ -156,7 +160,7 @@ export const validateConfig = (
     throw new InvalidConfigError(issues);
   }
   const layout: { [name: string]: string } = {};
-  for (const name of [ENDPOINTS, SERVICES, CONTRACTS, TYPES]) {
+  for (const name of [ENDPOINTS, SERVICES, CONTRACTS, ERRORS, TYPES]) {
     if (source !== undefined && directory(resolve(source, name))) {
       layout[name] = resolve(source, name);
     }
@@ -166,6 +170,7 @@ export const validateConfig = (
     ...(layout[ENDPOINTS] !== undefined && { endpoints: layout[ENDPOINTS] }),
     ...(layout[SERVICES] !== undefined && { services: layout[SERVICES] }),
     ...(layout[CONTRACTS] !== undefined && { contracts: layout[CONTRACTS] }),
+    ...(layout[ERRORS] !== undefined && { errors: layout[ERRORS] }),
     ...(layout[TYPES] !== undefined && { types: layout[TYPES] }),
     outDir: relOut,
     presets,

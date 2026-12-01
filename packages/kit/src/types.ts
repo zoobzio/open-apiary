@@ -26,6 +26,7 @@ export interface OpenApiConfig {
  *   endpoints/   the endpoints, as the default or the named exports of a file
  *   services/    one service class in each file, as its default export
  *   contracts/   the contracts of the services, as named exports
+ *   errors/      the error classes of the API, as named exports
  *   types/       the interfaces of the contracts, and any other type
  * ```
  *
@@ -49,8 +50,8 @@ export interface KitConfig {
    * The build lays the presets down in the order of the list, and the
    * source over them. A later layer replaces an endpoint of an earlier one
    * with the same operation id, or the same method and route, and a service
-   * of an earlier one for the same contract. The contracts and the types of
-   * every layer are exports of the output.
+   * of an earlier one for the same contract. The contracts, the errors, and
+   * the types of every layer are exports of the output.
    *
    * The package of each preset is a dependency, or a peer dependency, of the
    * `package.json` of the project root. The output imports the preset from
@@ -137,6 +138,15 @@ export interface FoundContracts {
   keys: string[];
 }
 
+/** What the scan found under `errors/`. */
+export interface FoundErrors {
+  /** The absolute path of every file, in path order. */
+  files: string[];
+
+  /** The code of every error class that the files export, in code order. */
+  codes: string[];
+}
+
 /** An endpoint with its operation id, after validation. */
 export interface Identified extends FoundEndpoint {
   id: string;
@@ -169,6 +179,9 @@ export interface Kit {
   /** The absolute path of every file under `contracts/`, in path order. */
   contracts?: string[];
 
+  /** The absolute path of every file under `errors/`, in path order. */
+  errors?: string[];
+
   /** The absolute path of every file under `types/`, in path order. */
   types?: string[];
 
@@ -188,6 +201,13 @@ export interface Kit {
    * module.
    */
   declares?: string[];
+
+  /**
+   * The code of each error class of the build, in code order: those of the
+   * presets and those of the source. Present when the build has an errors
+   * module.
+   */
+  raises?: string[];
 
   /** Whether the build has a types module: the source or a preset has types. */
   typed?: boolean;

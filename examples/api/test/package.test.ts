@@ -188,6 +188,13 @@ describe("the built package", () => {
     expect(bundle.contracts).toEqual(manifest.contracts);
   });
 
+  it("exports the error classes, by their codes", async () => {
+    expect(pkg.exports["./errors"].import).toBe("./.dist/errors.mjs");
+    const errors = await import("../.dist/errors.mjs");
+    expect(errors.UserNotFound.code).toBe("user_not_found");
+    expect(manifest.errors).toEqual(["user_not_found"]);
+  });
+
   it("ships a class for every contract, so a server registers none", async () => {
     expect(manifest.services).toEqual(manifest.contracts);
     const api = makeApiary(bundle);

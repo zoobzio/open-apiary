@@ -10,10 +10,11 @@ a fixed layout:
   endpoints/   one endpoint in each file, as its default export
   services/    one service class in each file, as its default export
   contracts/   the contracts of the services, as named exports
+  errors/      the error classes of the API, as named exports
   types/       the interfaces of the contracts
 
 The build writes one module for each route, the manifest, the OpenAPI
-document, and the contracts, the services, and the types to the output
+document, and the contracts, the services, the errors, and the types to the output
 directory. apiary.config.ts is optional: it names the presets and sets the
 document.
 

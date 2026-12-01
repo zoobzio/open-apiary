@@ -13,8 +13,10 @@ import {
   InvalidInputError,
   isApiaryError,
   isErrorClass,
+  MethodNotAllowedError,
   NotFoundError,
   problemOf,
+  TooManyRequestsError,
   UnauthorizedError,
 } from "../src/error";
 import { Id, User } from "./fixture";
@@ -44,6 +46,53 @@ describe("defineError", () => {
 
   it("titles a status with no reason phrase after the status", () => {
     expect(defineError("odd", 499).title).toBe("Status 499");
+  });
+
+  it("takes the headers after the extensions, and before the detail", () => {
+    class Busy extends defineError("busy", 429, {
+      extensions: z.object({ queue: z.string() }),
+      headers: z.object({ "retry-after": z.string() }),
+    }) {}
+    expect(Busy.headers).toBeInstanceOf(z.ZodObject);
+    expect(NotFoundError.headers).toBeUndefined();
+    expectTypeOf(Busy).constructorParameters.toEqualTypeOf<
+      [
+        extensions: { queue: string },
+        headers: { "retry-after": string },
+        detail?: string,
+      ]
+    >();
+    expect(
+      new Busy({ queue: "a" }, { "retry-after": "5" }, "wait"),
+    ).toMatchObject({
+      extensions: { queue: "a" },
+      headers: { "retry-after": "5" },
+      detail: "wait",
+    });
+  });
+
+  it("requires the headers that the class requires, and no other", () => {
+    expectTypeOf(TooManyRequestsError).constructorParameters.toEqualTypeOf<
+      [headers: { "retry-after": string }, detail?: string]
+    >();
+    expectTypeOf(UnauthorizedError).constructorParameters.toEqualTypeOf<
+      [headers?: { "www-authenticate"?: string | undefined }, detail?: string]
+    >();
+    expect(
+      new MethodNotAllowedError({ allow: "GET" }, "read only"),
+    ).toMatchObject({
+      status: 405,
+      headers: { allow: "GET" },
+      detail: "read only",
+    });
+    expect(new UnauthorizedError()).toMatchObject({
+      headers: {},
+      detail: undefined,
+    });
+    expect(new NotFoundError("gone")).toMatchObject({
+      headers: {},
+      detail: "gone",
+    });
   });
 
   it("is what `apiary.error` is", () => {

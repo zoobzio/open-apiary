@@ -18,6 +18,10 @@
       "types": "./.dist/contracts.d.mts",
       "import": "./.dist/contracts.mjs"
     },
+    "./errors": {
+      "types": "./.dist/errors.d.mts",
+      "import": "./.dist/errors.mjs"
+    },
     "./services": {
       "types": "./.dist/services.d.mts",
       "import": "./.dist/services.mjs"

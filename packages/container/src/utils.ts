@@ -1,12 +1,12 @@
-import type { Service } from "./types";
+import type { Disposal } from "./types";
 
 import { CircularServiceError } from "./error";
 
 /** Whether a value has a disposal hook. */
-export const disposable = (value: unknown): value is Required<Service> =>
+export const disposable = (value: unknown): value is Required<Disposal> =>
   typeof value === "object" &&
   value !== null &&
-  typeof (value as Service).dispose === "function";
+  typeof (value as Disposal).dispose === "function";
 
 /**
  * Disposes the instances of a map, the last one built first, and empties the

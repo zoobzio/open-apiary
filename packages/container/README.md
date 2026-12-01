@@ -62,7 +62,8 @@ A constructor is synchronous. A service that needs another resolves it from
 the argument of its constructor. A singleton cannot resolve a scoped
 service: it would hold the service of one request for every later one.
 
-`dispose` is optional. The container awaits it, the last service built
+`dispose` is optional, and `Disposal` is the interface of a class with
+one. The container awaits it, the last service built
 first, so a service is disposed before the services that it resolved in its
 constructor. Every service is disposed even when one fails.
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { AuditContract } from "../../contracts/audit";
 import { UsersContract } from "../../contracts/users";
-import { UserNotFound } from "../../errors";
+import { UserNotFound } from "../../errors/users";
 
 /** Removes a user. The status is 204, with no body. */
 export default apiary

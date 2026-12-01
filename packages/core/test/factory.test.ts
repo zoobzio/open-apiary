@@ -5,6 +5,8 @@ import {
   ConflictError,
   DEFINITION,
   ForbiddenError,
+  TooManyRequestsError,
+  UnauthorizedError,
   apiary as define,
   operationId,
 } from "@open-apiary/schema";
@@ -13,6 +15,7 @@ import { z } from "zod";
 
 import {
   InvalidExtensionsError,
+  InvalidHeadersError,
   InvalidOutputError,
   InvalidRouteModuleError,
   UndeclaredError,
@@ -394,6 +397,64 @@ describe("respond, for an error that the endpoint does not declare", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("sends the headers that the class of the error declares", async () => {
+    const { apiary } = over(
+      define
+        .GET("/it", {}, z.string())
+        .handle(() => {
+          throw new TooManyRequestsError({ "retry-after": "30" }, "slow down");
+        })
+        .withErrors(TooManyRequestsError),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual({
+      status: 429,
+      body: {
+        type: "about:blank",
+        title: "Too Many Requests",
+        status: 429,
+        detail: "slow down",
+        code: "too_many_requests",
+      },
+      headers: {
+        "retry-after": "30",
+        "content-type": "application/problem+json",
+      },
+    });
+  });
+
+  it("sends the challenge of a throw in place of the one of the options", async () => {
+    const answer = async (headers: { "www-authenticate"?: string }) => {
+      const endpoint = define
+        .GET("/it", {}, z.string())
+        .handle(() => {
+          throw new UnauthorizedError(headers, "expired");
+        })
+        .withErrors(UnauthorizedError);
+      const apiary = makeApiary<Bundle>(
+        { endpoints: { getIt: { ...entryOf(endpoint), id: "getIt" } } },
+        { challenge: "Bearer" },
+      );
+      return (await apiary.respond("getIt", {}, anonymous)).headers;
+    };
+    expect(await answer({})).toMatchObject({ "www-authenticate": "Bearer" });
+    expect(
+      await answer({ "www-authenticate": 'Bearer error="invalid_token"' }),
+    ).toMatchObject({ "www-authenticate": 'Bearer error="invalid_token"' });
+  });
+
+  it("answers with a 500 for headers that the class of the error rejects", async () => {
+    const { apiary, onError } = over(
+      define
+        .GET("/it", {}, z.string())
+        .handle(() => {
+          throw new TooManyRequestsError({ "retry-after": 30 as never });
+        })
+        .withErrors(TooManyRequestsError),
+    );
+    expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(InvalidHeadersError);
+  });
+
   it("answers with a 500 for extensions that the class of the error rejects", async () => {
     const { apiary, onError } = over(
       define
@@ -457,7 +518,7 @@ describe("respond, for an error that the endpoint does not declare", () => {
     expect(onError.mock.calls[0]?.[0]).toBe(gone);
   });
 
-  it("writes the error with `console.error` when the service has no `onError`", async () => {
+  it("writes the error to the log of the API when the service has no `onError`", async () => {
     const boom = new Error("boom");
     const apiary = makeApiary<Bundle>({
       endpoints: {
@@ -468,10 +529,16 @@ describe("respond, for an error that the endpoint does not declare", () => {
         ),
       },
     });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       expect(await apiary.respond("getIt", {}, anonymous)).toEqual(INTERNAL);
-      expect(log).toHaveBeenCalledExactlyOnceWith(boom);
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+        level: "error",
+        message: "errors.unhandled",
+        endpoint: "getIt",
+        error: { name: "Error", message: "boom" },
+      });
     } finally {
       log.mockRestore();
     }

@@ -105,11 +105,44 @@ export interface Operation {
  * ```ts
  * .handle((ctx, input) => ctx.resolve(Users).find(input.path.id))
  * ```
+ *
+ * `log` is the log of the API: the service under `LogContract`, with no
+ * resolve.
+ *
+ * ```ts
+ * .handle((ctx, input) => {
+ *   ctx.log.info("users.read", { id: input.path.id });
+ *   return ctx.resolve(Users).find(input.path.id);
+ * })
+ * ```
  */
 export interface Context extends Resolver {
   readonly caller: Caller | undefined;
   readonly endpoint: Operation;
+  readonly log: Log;
 }
+
+/** The members that an entry of the log adds to its message. */
+export interface LogData {
+  readonly [name: string]: unknown;
+}
+
+/** A level of the log, from the least to the most severe. */
+export type LogLevel = "debug" | "info" | "warn" | "error";
+
+/**
+ * The log of an API: the interface of the service under `LogContract`.
+ * Each method writes one entry at its level: a message, and the data that
+ * says more of it.
+ *
+ * ```ts
+ * log.info("user created", { id });
+ * log.error("the mail did not send", { error });
+ * ```
+ */
+export type Log = {
+  readonly [L in LogLevel]: (message: string, data?: LogData) => void;
+};
 
 /**
  * The context of a call of an endpoint that requires a caller: one with
@@ -161,10 +194,16 @@ export interface ErrorSpec {
 
   /** The validator of the members that the error adds to the problem. */
   readonly extensions: z.ZodObject | undefined;
+
+  /** The validator of the headers that the error adds to the response. */
+  readonly headers?: z.ZodObject | undefined;
 }
 
 /** The options of `defineError`. */
-export interface ErrorOptions<X extends z.ZodObject | undefined = undefined> {
+export interface ErrorOptions<
+  X extends z.ZodObject | undefined = undefined,
+  H extends z.ZodObject | undefined = undefined,
+> {
   /** The summary of the error. The default is the reason phrase of the status. */
   title?: string;
 
@@ -179,27 +218,55 @@ export interface ErrorOptions<X extends z.ZodObject | undefined = undefined> {
    * member cannot have the name of one that RFC 9457 defines, or `code`.
    */
   extensions?: X;
+
+  /**
+   * The validator of the headers that the error adds to the response, each
+   * by its name in lower case: the `allow` of a 405, the `retry-after` of
+   * a 429. The OpenAPI document lists each one under the response, and a
+   * throw gives each one that the validator requires.
+   */
+  headers?: H;
 }
 
+/** Whether every member of the input of a validator is optional. */
+type Loose<V extends z.ZodObject> =
+  Record<never, never> extends z.input<V> ? true : false;
+
 /**
- * The arguments of the constructor of an error. A class with no extensions
- * takes the detail. A class with extensions takes them first, and they are
- * optional when every member of them is.
+ * The arguments of the constructor of an error: the extensions, when the
+ * class has them, then the headers, when it has them, then the detail.
+ * The extensions and the headers are optional when every member of them
+ * is, and no required argument follows.
  */
-export type ErrorArgs<X extends z.ZodObject | undefined> = X extends z.ZodObject
-  ? Record<never, never> extends z.input<X>
-    ? [extensions?: z.input<X>, detail?: string]
-    : [extensions: z.input<X>, detail?: string]
-  : [detail?: string];
+export type ErrorArgs<
+  X extends z.ZodObject | undefined,
+  H extends z.ZodObject | undefined = undefined,
+> = X extends z.ZodObject
+  ? H extends z.ZodObject
+    ? Loose<H> extends true
+      ? Loose<X> extends true
+        ? [extensions?: z.input<X>, headers?: z.input<H>, detail?: string]
+        : [extensions: z.input<X>, headers?: z.input<H>, detail?: string]
+      : [extensions: z.input<X>, headers: z.input<H>, detail?: string]
+    : Loose<X> extends true
+      ? [extensions?: z.input<X>, detail?: string]
+      : [extensions: z.input<X>, detail?: string]
+  : H extends z.ZodObject
+    ? Loose<H> extends true
+      ? [headers?: z.input<H>, detail?: string]
+      : [headers: z.input<H>, detail?: string]
+    : [detail?: string];
 
 /** The class of an error: what `defineError` returns. */
 export type ErrorClass<
   C extends string = string,
   X extends z.ZodObject | undefined = z.ZodObject | undefined,
+  H extends z.ZodObject | undefined = z.ZodObject | undefined,
 > = ErrorSpec & {
   readonly code: C;
   readonly extensions: X;
-  new (...args: ErrorArgs<X>): ApiaryError;
+  readonly headers: H;
+  new (...args: ErrorArgs<X, H>): ApiaryError;
 };
 
 /**
@@ -391,6 +458,13 @@ export interface Manifest {
    * `contracts.mjs`.
    */
   readonly contracts?: readonly string[];
+
+  /**
+   * The code of each error class of the package, in code order: those of
+   * its presets and its own. Present when the build wrote an errors module:
+   * `errors.mjs`.
+   */
+  readonly errors?: readonly string[];
 
   /** Whether the build wrote a types module: `types.d.mts`. */
   readonly types?: boolean;

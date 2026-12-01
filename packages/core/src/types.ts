@@ -61,8 +61,9 @@ export interface Options {
   /**
    * The container of the services that a handler resolves with
    * `ctx.resolve`. The core opens one scope of it for the call and disposes
-   * the scope after the handler. Without one, every `ctx.resolve` throws
-   * `UnregisteredServiceError`.
+   * the scope after the handler. The core provides the log to a
+   * container that lacks one. Without a container, a `ctx.resolve`
+   * of any other contract throws `UnregisteredServiceError`.
    */
   container?: Container<Context>;
 }
@@ -84,7 +85,8 @@ export interface ApiaryOptions extends Options {
    * Takes each error that `respond` answers with a 500 for: an error that
    * is no `ApiaryError`, an `UndeclaredError` around one that the endpoint
    * does not declare, or an `InvalidExtensionsError`. It is where a server
-   * logs and traces. The default writes the error with `console.error`. An
+   * logs and traces. The default writes the error to the log of the API,
+   * the service under `LogContract`, as an `errors.unhandled` entry. An
    * error of the function itself is dropped.
    */
   onError?: (error: unknown, failure: Failure) => void | Promise<void>;
@@ -92,7 +94,9 @@ export interface ApiaryOptions extends Options {
   /**
    * The challenge of a 401: the value of its `WWW-Authenticate` header,
    * such as `Bearer`. RFC 9110 requires the header on a 401, and only the
-   * server knows its scheme. Without one, `respond` sends no such header.
+   * server knows its scheme. A 401 whose throw gives a
+   * `www-authenticate` of its own keeps it. Without either, `respond`
+   * sends no such header.
    */
   challenge?: string;
 }
@@ -168,7 +172,8 @@ export interface Apiary<B extends Bundle = Bundle> {
    * the body of the endpoint. An error that the endpoint may answer with is
    * its status and its problem details object, as RFC 9457 defines it: an
    * error of `withErrors`, an invalid input, a request with no caller for an
-   * endpoint that requires one, or a caller without the scopes.
+   * endpoint that requires one, or a caller without the scopes. The
+   * headers that the class of the error declares go with it.
    * Any other error is a 500 with a problem that says nothing of the cause,
    * and goes to `onError`.
    *

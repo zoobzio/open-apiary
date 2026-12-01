@@ -69,8 +69,50 @@ const response = (
   };
 };
 
-/** The title and the schema of each problem of a build, by component name. */
-type Problems = Map<string, { title: string; schema: Record<string, unknown> }>;
+/**
+ * The title, the schema, and the headers of each problem of a build, by
+ * component name.
+ */
+type Problems = Map<
+  string,
+  {
+    title: string;
+    schema: Record<string, unknown>;
+    headers: Record<string, Header>;
+  }
+>;
+
+/** One header of a response, as OpenAPI writes it. */
+interface Header {
+  required: boolean;
+  schema: unknown;
+}
+
+/**
+ * Makes the headers of the response of an error: one for each member of
+ * the `headers` validator of its class.
+ *
+ * @throws When a name is not in lower case, or is `content-type`, which
+ * the problem sets.
+ */
+const headersOf = (error: ErrorSpec): Record<string, Header> => {
+  if (error.headers === undefined) {
+    return {};
+  }
+  const schema = schemaOf(error.headers, "output");
+  const properties = record(schema.properties) ? schema.properties : {};
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  const headers: Record<string, Header> = {};
+  for (const [name, property] of Object.entries(properties)) {
+    if (name !== name.toLowerCase() || name === "content-type") {
+      throw new Error(
+        `the error "${error.code}" cannot have the header \`${name}\` — a header is named in lower case, and is not \`content-type\``,
+      );
+    }
+    headers[name] = { required: required.includes(name), schema: property };
+  }
+  return headers;
+};
 
 /**
  * The name of the component of an error: the code in Pascal case, then
@@ -134,10 +176,23 @@ const problemSchema = (error: ErrorSpec): Record<string, unknown> => {
 };
 
 /**
+ * Checks the class of an error against the rules of `apiary.error`: its
+ * code, its status, the names of its extensions, and the names of its
+ * headers.
+ *
+ * @throws When the class breaks a rule.
+ */
+export const checkError = (error: ErrorSpec): void => {
+  problemSchema(error);
+  headersOf(error);
+};
+
+/**
  * Makes the error responses of an endpoint: one for each status of the
  * errors that it may answer with, and the 500 of every endpoint. The body
- * of each is a problem details object. A status with several errors lists
- * them under `oneOf`. Each schema goes to `problems`, and the response
+ * of each is a problem details object, with the headers that the class of
+ * the error declares. A status with several errors lists them under
+ * `oneOf`. Each schema goes to `problems`, and the response
  * refers to it.
  *
  * @throws When a member of `withErrors` is no class of an error, when a
@@ -169,17 +224,19 @@ const errorResponses = (
     }
     const name = componentOf(error.code);
     const schema = problemSchema(error);
+    const headers = headersOf(error);
     const known = problems.get(name);
     if (
       known !== undefined &&
       (known.title !== error.title ||
-        JSON.stringify(known.schema) !== JSON.stringify(schema))
+        JSON.stringify(known.schema) !== JSON.stringify(schema) ||
+        JSON.stringify(known.headers) !== JSON.stringify(headers))
     ) {
       throw new Error(
         `the error "${error.code}" differs from another error of the API that becomes the component \`${name}\` — an error has one definition`,
       );
     }
-    problems.set(name, { title: error.title, schema });
+    problems.set(name, { title: error.title, schema, headers });
     byStatus.set(error.status, [...(byStatus.get(error.status) ?? []), error]);
   }
 
@@ -188,8 +245,25 @@ const errorResponses = (
     const refs = group.map(({ code }) => ({
       $ref: `#/components/schemas/${componentOf(code)}`,
     }));
+    // A header is required when every error of the status requires it.
+    const headers: Record<string, Header> = {};
+    for (const error of group) {
+      const own = problems.get(componentOf(error.code))?.headers ?? {};
+      for (const [name, header] of Object.entries(own)) {
+        headers[name] = { ...header, required: false };
+      }
+    }
+    for (const name of Object.keys(headers)) {
+      const every = group.every(
+        (error) =>
+          problems.get(componentOf(error.code))?.headers[name]?.required ===
+          true,
+      );
+      headers[name] = { ...headers[name]!, required: every };
+    }
     responses[status] = {
       description: group.length === 1 ? group[0]?.title : describe(status),
+      ...(Object.keys(headers).length > 0 && { headers }),
       content: {
         [PROBLEM_TYPE]: {
           schema: refs.length === 1 ? refs[0] : { oneOf: refs },

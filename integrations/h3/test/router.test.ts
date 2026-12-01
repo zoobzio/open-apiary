@@ -406,7 +406,7 @@ describe("a call", () => {
   });
 
   it("answers a 500 that says nothing of an error that the endpoint does not declare", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       for (const path of ["/api/broken", "/api/undeclared"]) {
         const res = await send(path);

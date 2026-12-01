@@ -27,6 +27,7 @@ import { BLANK_TYPE, PROBLEM, REASONS } from "./constant";
  * - `type` is the URI reference of the problem type.
  * - `detail` says what went wrong at this throw, when the throw says it.
  * - `extensions` holds the members that the error adds to the problem.
+ * - `headers` holds the headers that the error adds to the response.
  */
 export class ApiaryError extends Error {
   readonly [PROBLEM] = true as const;
@@ -36,11 +37,13 @@ export class ApiaryError extends Error {
   readonly type: string;
   readonly detail: string | undefined;
   readonly extensions: { readonly [member: string]: unknown };
+  readonly headers: { readonly [name: string]: unknown };
 
   constructor(
     spec: ErrorSpec,
     detail?: string,
     extensions: { readonly [member: string]: unknown } = {},
+    headers: { readonly [name: string]: unknown } = {},
   ) {
     super(detail ?? spec.title);
     this.name = new.target.name || "ApiaryError";
@@ -50,6 +53,7 @@ export class ApiaryError extends Error {
     this.type = spec.type;
     this.detail = detail;
     this.extensions = extensions;
+    this.headers = headers;
   }
 }
 
@@ -106,24 +110,39 @@ export const isErrorClass = (value: unknown): value is ErrorSpec => {
  * }
  * ```
  *
+ * `headers` is the validator of the headers of the response, each by its
+ * name in lower case. A class with headers takes them after the
+ * extensions and before the detail, and the OpenAPI document lists them.
+ *
+ * ```ts
+ * export class QuotaExceeded extends apiary.error("quota_exceeded", 429, {
+ *   headers: z.object({ "retry-after": z.string() }),
+ * }) {}
+ *
+ * throw new QuotaExceeded({ "retry-after": "3600" }, "the quota is spent");
+ * ```
+ *
  * @param code - The name of the error, unique in an API.
  * @param status - The HTTP status, from 400 to 599.
- * @param options - The title, the type, and the validator of the extensions.
+ * @param options - The title, the type, and the validators of the
+ * extensions and of the headers.
  */
 export const defineError = <
   const C extends string,
   X extends z.ZodObject | undefined = undefined,
+  H extends z.ZodObject | undefined = undefined,
 >(
   code: C,
   status: number,
-  options: ErrorOptions<X> = {},
-): ErrorClass<C, X> => {
+  options: ErrorOptions<X, H> = {},
+): ErrorClass<C, X, H> => {
   const spec = {
     code,
     status,
     title: options.title ?? REASONS[status] ?? `Status ${status}`,
     type: options.type ?? BLANK_TYPE,
     extensions: options.extensions as X,
+    headers: options.headers as H,
   };
   const Defined = class extends ApiaryError {
     static readonly code = spec.code;
@@ -131,21 +150,19 @@ export const defineError = <
     static readonly title = spec.title;
     static readonly type = spec.type;
     static readonly extensions = spec.extensions;
+    static readonly headers = spec.headers;
 
-    constructor(...args: ErrorArgs<X>) {
-      const [first, second] = args as [unknown, unknown];
-      if (spec.extensions === undefined) {
-        super(spec, first as string | undefined);
-      } else {
-        super(
-          spec,
-          second as string | undefined,
-          (first ?? {}) as { [member: string]: unknown },
-        );
-      }
+    constructor(...args: ErrorArgs<X, H>) {
+      // The arguments are the extensions and the headers that the class
+      // has, in that order, then the detail.
+      const rest = [...args] as unknown[];
+      const take = () => (rest.shift() ?? {}) as { [name: string]: unknown };
+      const extensions = spec.extensions === undefined ? {} : take();
+      const headers = spec.headers === undefined ? {} : take();
+      super(spec, rest[0] as string | undefined, extensions, headers);
     }
   };
-  return Defined as unknown as ErrorClass<C, X>;
+  return Defined as unknown as ErrorClass<C, X, H>;
 };
 
 /**
@@ -220,12 +237,38 @@ export class BadRequestError extends defineError("bad_request", 400) {}
 /**
  * A request with no caller: it has no credentials, or ones that do not
  * hold. The status is 401. The core throws it for an endpoint that requires
- * a caller, which may answer with it with no `withErrors`.
+ * a caller, which may answer with it with no `withErrors`. The
+ * `www-authenticate` header is the challenge: that of the throw, else the
+ * `challenge` of the server.
  */
-export class UnauthorizedError extends defineError("unauthorized", 401) {}
+export class UnauthorizedError extends defineError("unauthorized", 401, {
+  headers: z.object({ "www-authenticate": z.string().optional() }),
+}) {}
+
+/** The caller has to pay before the request is served. The status is 402. */
+export class PaymentRequiredError extends defineError(
+  "payment_required",
+  402,
+) {}
 
 /** No such resource. The status is 404. */
 export class NotFoundError extends defineError("not_found", 404) {}
+
+/**
+ * The resource does not take the method of the request. The status is 405.
+ * The `allow` header lists the methods that it takes.
+ */
+export class MethodNotAllowedError extends defineError(
+  "method_not_allowed",
+  405,
+  { headers: z.object({ allow: z.string() }) },
+) {}
+
+/** The endpoint has no answer in a form that the request accepts. The status is 406. */
+export class NotAcceptableError extends defineError("not_acceptable", 406) {}
+
+/** The request did not arrive in time. The status is 408. */
+export class RequestTimeoutError extends defineError("request_timeout", 408) {}
 
 /** The request conflicts with the state of the resource. The status is 409. */
 export class ConflictError extends defineError("conflict", 409) {}
@@ -233,16 +276,69 @@ export class ConflictError extends defineError("conflict", 409) {}
 /** The resource was here and is no more. The status is 410. */
 export class GoneError extends defineError("gone", 410) {}
 
+/** A precondition of the request does not hold. The status is 412. */
+export class PreconditionFailedError extends defineError(
+  "precondition_failed",
+  412,
+) {}
+
+/** The body of the request is too large. The status is 413. */
+export class ContentTooLargeError extends defineError(
+  "content_too_large",
+  413,
+) {}
+
+/** The body of the request has a media type that the endpoint does not take. The status is 415. */
+export class UnsupportedMediaTypeError extends defineError(
+  "unsupported_media_type",
+  415,
+) {}
+
+/**
+ * The resource has no such range. The status is 416. The `content-range`
+ * header says how long the resource is, as `bytes *\/1234`.
+ */
+export class RangeNotSatisfiableError extends defineError(
+  "range_not_satisfiable",
+  416,
+  { headers: z.object({ "content-range": z.string() }) },
+) {}
+
 /** The input is well formed and cannot be processed. The status is 422. */
 export class UnprocessableContentError extends defineError(
   "unprocessable_content",
   422,
 ) {}
 
-/** The caller sent too many requests. The status is 429. */
+/** The resource is locked. The status is 423. */
+export class LockedError extends defineError("locked", 423) {}
+
+/** The request failed because one that it depends on did. The status is 424. */
+export class FailedDependencyError extends defineError(
+  "failed_dependency",
+  424,
+) {}
+
+/** The request has to be conditional. The status is 428. */
+export class PreconditionRequiredError extends defineError(
+  "precondition_required",
+  428,
+) {}
+
+/**
+ * The caller sent too many requests. The status is 429. The `retry-after`
+ * header says when the next one may come.
+ */
 export class TooManyRequestsError extends defineError(
   "too_many_requests",
   429,
+  { headers: z.object({ "retry-after": z.string() }) },
+) {}
+
+/** The law forbids the API to serve the resource. The status is 451. */
+export class UnavailableForLegalReasonsError extends defineError(
+  "unavailable_for_legal_reasons",
+  451,
 ) {}
 
 /** The endpoint does not do this yet. The status is 501. */
@@ -251,14 +347,24 @@ export class NotImplementedError extends defineError("not_implemented", 501) {}
 /** A server behind the API gave an answer that is no use. The status is 502. */
 export class BadGatewayError extends defineError("bad_gateway", 502) {}
 
-/** The API cannot serve the request now. The status is 503. */
+/**
+ * The API cannot serve the request now. The status is 503. The
+ * `retry-after` header says when it may, when the throw knows.
+ */
 export class ServiceUnavailableError extends defineError(
   "service_unavailable",
   503,
+  { headers: z.object({ "retry-after": z.string().optional() }) },
 ) {}
 
 /** A server behind the API gave no answer in time. The status is 504. */
 export class GatewayTimeoutError extends defineError("gateway_timeout", 504) {}
+
+/** The API has no room to store what the request sends. The status is 507. */
+export class InsufficientStorageError extends defineError(
+  "insufficient_storage",
+  507,
+) {}
 
 /**
  * Whether an endpoint requires a caller: it has `withAuth`, or scopes. The

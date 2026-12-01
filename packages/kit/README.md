@@ -19,6 +19,7 @@ src/
   endpoints/          the endpoints, as the default or the named exports of a file
   services/           one service class in each file, as its default export
   contracts/          the contracts of the services, as named exports
+  errors/             the error classes of the API, as named exports
   types/              the interfaces of the contracts
 ```
 
@@ -35,6 +36,10 @@ Each directory is optional, and each has one rule:
   for one contract fail the build.
 - `contracts/` holds the contracts, as named exports. The build exports
   every export of every file from one module, so a name is in one file.
+- `errors/` holds the error classes of the API, as named exports: each one
+  extends what `apiary.error` makes. The build checks every class, whether
+  an endpoint declares it or not, and exports every export of every file
+  from one module, so a name is in one file and a code in one class.
 - `types/` holds the interfaces of the contracts, and any other type that a
   consumer needs. The build exports the types and runs no file.
 
@@ -43,7 +48,7 @@ starts with `_` or with a dot, and a file named `*.test.*` or `*.spec.*`.
 A helper or a test can so sit beside the code. Any other file is what its
 directory holds, or the build fails and names it.
 
-A file outside the four directories, such as `src/schemas.ts`, is not
+A file outside the directories of the layout, such as `src/schemas.ts`, is not
 scanned. It reaches the output through the imports of an endpoint or a
 service.
 
@@ -123,7 +128,8 @@ The build writes:
   `status`, `scopes`, and `tags`. A framework integration reads it at build
   time and registers one route for each entry, with no load of the code. It
   also lists the key of each contract of the API, under `contracts`, and
-  of each one that a service fills, under `services`.
+  of each one that a service fills, under `services`, and the code of each
+  error class, under `errors`.
 - `routes/<id>.mjs`, one module for each endpoint. Its default export is
   the endpoint, whatever the name of its export in the source.
 - `_chunks/*.mjs`, the code that two or more routes import, such as a
@@ -138,6 +144,8 @@ The build writes:
 - `services.mjs`, the list of the service classes of the presets and of
   the source. The bundle holds the same list under `services`, and
   `makeApiary` provides each class to its container.
+- `errors.mjs`, every error class of the source and of the presets. An
+  endpoint of a later layer imports one to throw it and to declare it.
 - `types.d.mts`, every type under `types/` and of the presets, with an
   empty `types.mjs` beside it.
 - `openapi.json`, the document.
@@ -203,7 +211,8 @@ layer over them. The build takes from each preset:
   one container, so a handler of the source resolves a service of a preset
   as the handlers of the preset do, and gets the same instance. A handler
   of the preset resolves a service of the source the same way.
-- **Its contracts and its types.** `contracts.mjs` and `types.d.mts` export
+- **Its contracts, its errors, and its types.** `contracts.mjs`,
+  `errors.mjs`, and `types.d.mts` export
   them with those of the source, so a later layer imports each from one
   package.
 
@@ -237,7 +246,8 @@ presets and no more.
 
 A preset is a dependency or a peer dependency of the project, since the
 output imports it. Its `exports` list `./manifest.json`, `./routes/*`, and,
-when the build wrote them, `./services`, `./contracts`, and `./types`.
+when the build wrote them, `./services`, `./contracts`, `./errors`, and
+`./types`.
 A preset takes `open-apiary` and `zod` as peer dependencies, so the server
 runs one copy of each. A contract that a preset leaves open, such as a
 database, is for the server to register a class under, as with any API.
@@ -262,6 +272,10 @@ The build fails with `InvalidSourceError` when:
   default export, or two files fill one contract;
 - a file under `contracts/` exports no contract, exports one by default, or
   shares the name of an export or the key of a contract with another file;
+- a file under `errors/` exports no error class, exports one by default,
+  shares the name of an export or the code of an error with another file,
+  or exports a class with a status outside 400 to 599, an extension with a
+  reserved name, or a header that is not in lower case;
 
 - an endpoint has no handler;
 - two endpoints share a method and a route, or two routes of one method

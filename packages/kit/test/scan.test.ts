@@ -3,7 +3,13 @@ import { DEFINITION, isEndpoint } from "@open-apiary/schema";
 import { describe, expect, it } from "vitest";
 
 import { InvalidSourceError } from "../src/error";
-import { scan, scanContracts, scanServices, walk } from "../src/scan";
+import {
+  scan,
+  scanContracts,
+  scanErrors,
+  scanServices,
+  walk,
+} from "../src/scan";
 import { ENDPOINTS, PROJECT, SOURCE, STRAYS } from "./helpers";
 
 /** The endpoint files of the fixture project, in the order the walk lists them. */
@@ -119,6 +125,23 @@ describe("scanContracts", () => {
       `${at("second.ts")}: the export \`Shared\` is also in ${at("first.ts")}`,
       `${at("third.ts")}: the contract "ticker" is the default export — export it by name, since a consumer imports it by name`,
       `${at("third.ts")}: the file exports no contract — export \`apiary.contract()\` by name, or start the name of a helper with "_"`,
+    ]);
+  });
+});
+
+describe("scanErrors", () => {
+  it("rejects a name or a code that two files share, a class that breaks a rule, a default export, and a file with no error", async () => {
+    const at = (file: string): string => join("src", "errors", file);
+    const issues = await rejected(
+      scanErrors(join(STRAYS, "src", "errors"), STRAYS),
+    );
+    expect(issues).toEqual([
+      `${at("second.ts")}: the error code "missing" is also used in ${at("first.ts")}`,
+      `${at("second.ts")}: the error "fine" has the status 200, which is not from 400 to 599`,
+      `${at("second.ts")}: the error "loud" cannot have the header \`Retry-After\` — a header is named in lower case, and is not \`content-type\``,
+      `${at("second.ts")}: the export \`Shared\` is also in ${at("first.ts")}`,
+      `${at("third.ts")}: the error "hidden" is the default export — export it by name, since an endpoint imports it by name`,
+      `${at("third.ts")}: the file exports no error — export a class that extends \`apiary.error()\` by name, or start the name of a helper with "_"`,
     ]);
   });
 });

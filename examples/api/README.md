@@ -10,13 +10,13 @@ fixed layout, and a config that names no file.
 ```
 apiary.config.ts                the preset, the OpenAPI info, the security scheme
 src/schemas.ts                  the zod schemas that the endpoints share
-src/errors.ts                   UserNotFound, the error of a missing user
+src/errors/users.ts             UserNotFound, the error of a missing user
 src/types/users.ts              the interface of the user directory
 src/types/audit.ts              the interfaces of the audit trail
 src/types/caller.ts             what a caller has beside the scopes
 src/contracts/users.ts          UsersContract
 src/contracts/audit.ts          AuditContract, TrailContract
-src/services/users.ts           MemoryUsers, a singleton
+src/services/users.ts           MemoryUsers, a singleton that extends Service
 src/services/audit.ts           RequestAudit, one for each call
 src/services/trail.ts           MemoryTrail, a singleton
 src/endpoints/health.ts         GET /health
@@ -40,9 +40,10 @@ own from the context of the call, so it knows the caller. It resolves the
 trail, a singleton, in its constructor, and its `dispose` writes the notes
 of the call there when the handler ends. `GET /audit` reads the trail.
 
-`src/schemas.ts` and `src/errors.ts` are outside the four directories, so
-the build does not scan them. They reach the output through the endpoints
-that import them. `GET /users/{id}` and `DELETE /users/{id}` declare
+`src/schemas.ts` is outside the directories of the layout, so the build
+does not scan it. It reaches the output through the endpoints that import
+it. `src/errors/users.ts` is under `errors/`: the build checks
+`UserNotFound` and exports it from `.dist/errors.mjs`. `GET /users/{id}` and `DELETE /users/{id}` declare
 `UserNotFound` with `withErrors` and throw it for a missing user, and the
 response is a problem details object with the id of the request.
 
@@ -60,6 +61,7 @@ pnpm build
 
 The kit writes `.dist/manifest.json`, `.dist/openapi.json`, one
 `.dist/routes/<id>.mjs` for each endpoint, `.dist/contracts.mjs`,
+`.dist/errors.mjs`,
 `.dist/services.mjs`, `.dist/types.d.mts`, and `.dist/index.mjs`, the
 bundle. The `exports` of `package.json` list them, and the build fails if
 one is missing. The Nuxt module takes the package name and mounts one route

@@ -16,29 +16,27 @@ import {
   InternalError,
   isApiaryError,
   isEndpoint,
+  LogContract,
   PROBLEM_TYPE,
   problemOf,
 } from "@open-apiary/schema";
 
 import {
   InvalidExtensionsError,
+  InvalidHeadersError,
   InvalidRouteModuleError,
   UndeclaredError,
   UnfilledContractsError,
   UnknownEndpointError,
 } from "./error";
 import { invoke } from "./invoke";
+import { withBase } from "./services";
 
 /** The headers of an error response. */
 const PROBLEM_HEADERS = { "content-type": PROBLEM_TYPE } as const;
 
 /** The problem of a 500: the answer for an error that no endpoint declares. */
 const INTERNAL = problemOf(new InternalError());
-
-/** The `onError` of a service with none: it writes the error. */
-const defaultOnError = (error: unknown): void => {
-  console.error(error);
-};
 
 /** The data of a bundle entry: the entry less its loader. */
 const dataOf = (entry: BundleEntry): ManifestEntry => {
@@ -77,6 +75,10 @@ export const makeApiary = <B extends Bundle>(
   /** The container of the service, and the options of each call with it. */
   const container = options.container ?? makeContainer<Context>();
   const run = { ...options, container };
+
+  // Every API has a log and errors. A class that the container has under
+  // one of them stays, and a class of the bundle takes its place.
+  withBase(container);
 
   // The services of the bundle fill their contracts. A later class takes
   // the contract of an earlier one, and a registered class takes both.
@@ -151,10 +153,17 @@ export const makeApiary = <B extends Bundle>(
     return invoke(await load(id), raw, caller, run);
   };
 
+  /** The `onError` of a service with none: it writes the error to the log. */
+  const write = (error: unknown, failure: Failure): void => {
+    container.root
+      .resolve(LogContract)
+      .error("errors.unhandled", { endpoint: failure.id, error });
+  };
+
   /** Hands an error to `onError`, and drops what the function throws. */
   const report = async (error: unknown, failure: Failure): Promise<void> => {
     try {
-      await (options.onError ?? defaultOnError)(error, failure);
+      await (options.onError ?? write)(error, failure);
     } catch {
       // The answer of the call is the 500. An error of the report cannot
       // take its place.
@@ -186,6 +195,19 @@ export const makeApiary = <B extends Bundle>(
         fault: new InvalidExtensionsError(id, error, extensions.error.message),
       };
     }
+    const headers = declared.headers?.safeParse(error.headers ?? {});
+    if (headers !== undefined && !headers.success) {
+      return {
+        fault: new InvalidHeadersError(id, error, headers.error.message),
+      };
+    }
+    // The headers that the class declares, each as the text that is sent.
+    const sent: { [name: string]: string } = {};
+    for (const [name, value] of Object.entries(headers?.data ?? {})) {
+      if (value !== undefined && value !== null) {
+        sent[name.toLowerCase()] = String(value);
+      }
+    }
     // The class of the endpoint sets the status, the title, and the type,
     // so the answer is what the document says.
     const { code, status, title, type } = declared;
@@ -197,10 +219,13 @@ export const makeApiary = <B extends Bundle>(
           { code, status, title, type, detail: error.detail },
           extensions?.data ?? {},
         ),
-        headers:
-          challenge === undefined
-            ? PROBLEM_HEADERS
-            : { ...PROBLEM_HEADERS, "www-authenticate": challenge },
+        // A challenge of the throw takes the place of the one of the
+        // options, and no header takes the place of the content type.
+        headers: {
+          ...(challenge !== undefined && { "www-authenticate": challenge }),
+          ...sent,
+          ...PROBLEM_HEADERS,
+        },
       },
     };
   };

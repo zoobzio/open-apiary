@@ -69,7 +69,8 @@ const isManifest = (value: unknown): value is Manifest => {
       (entry) => record(entry) && typeof entry.id === "string",
     ) &&
     (value.services === undefined || Array.isArray(value.services)) &&
-    (value.contracts === undefined || Array.isArray(value.contracts))
+    (value.contracts === undefined || Array.isArray(value.contracts)) &&
+    (value.errors === undefined || Array.isArray(value.errors))
   );
 };
 

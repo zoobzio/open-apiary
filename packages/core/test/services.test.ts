@@ -1,4 +1,4 @@
-import type { Service } from "@open-apiary/container";
+import type { Disposal } from "@open-apiary/container";
 import type { Bundle, Context } from "@open-apiary/schema";
 
 import {
@@ -31,7 +31,7 @@ const Trace = define.contract<Trace>("trace");
 /** What the tests read after a call. */
 const log: string[] = [];
 
-class MemoryCounter implements Counter, Service {
+class MemoryCounter implements Counter, Disposal {
   private count = 0;
   next(): number {
     this.count += 1;
@@ -42,7 +42,7 @@ class MemoryCounter implements Counter, Service {
   }
 }
 
-class CallTrace implements Trace, Service {
+class CallTrace implements Trace, Disposal {
   static readonly scoped = true;
   private readonly n: number;
   constructor(private readonly ctx: Context) {
@@ -203,7 +203,7 @@ describe("invoke with one endpoint", () => {
   });
 
   it("throws the error of a dispose after a handler that returned", async () => {
-    class Stuck implements Trace, Service {
+    class Stuck implements Trace, Disposal {
       static readonly scoped = true;
       describe(): string {
         return "stuck";

@@ -56,7 +56,8 @@ bundle lacks:
   for one with scopes. A 401 has the `challenge` of the options as its
   `www-authenticate` header, when the options have one. The class that the endpoint declares
   sets the status, the title, and the type, so the answer is what the
-  document says.
+  document says. The headers that the class declares go with it, such
+  as the `retry-after` of a 429.
 - Any other error is a 500 whose problem says nothing of the cause: an
   error that is no `ApiaryError`, an `ApiaryError` that the endpoint does
   not declare, extensions that the class of the error rejects, an output
@@ -64,8 +65,10 @@ bundle lacks:
 
 `onError(error, { id, caller })` takes each error of the second kind. An
 undeclared `ApiaryError` comes inside an `UndeclaredError`, and rejected
-extensions inside an `InvalidExtensionsError`, each with the error of the
-handler as its `cause`. The default writes the error with `console.error`.
+extensions inside an `InvalidExtensionsError`, rejected headers inside an
+`InvalidHeadersError`, each with the error of the
+handler as its `cause`. The default writes the error to the log of the
+API, as an `errors.unhandled` entry. See [The log](#the-log).
 
 ```ts
 const apiary = makeApiary(bundle, {
@@ -173,6 +176,55 @@ service that holds a resource has a `dispose` method. The lifetimes, the
 errors, and the container itself are in
 [`@open-apiary/container`](../container).
 
+## The log
+
+Every API has a class under `LogContract`, with no code of its own:
+`makeApiary` provides `StdoutLog`, which writes one line of JSON on the
+standard output for each entry, with its `level`, its `time`, its
+`message`, and the members of its data.
+
+A service that extends `Service` has the log as `this.log`:
+
+```ts
+import { NotFoundError, Service } from "open-apiary";
+
+export default class MemoryUsers extends Service implements Users {
+  static readonly contract = UsersContract;
+
+  get(id: string): User {
+    const user = this.users.get(id);
+    if (user === undefined) {
+      this.log.warn("users.missing", { id });
+      throw new NotFoundError(`no user with id ${id}`);
+    }
+    return user;
+  }
+}
+```
+
+A handler has it on its context, as `ctx.log`:
+
+```ts
+.handle((ctx, input) => {
+  ctx.log.info("users.read", { id: input.path.id });
+  return ctx.resolve(UsersContract).get(input.path.id);
+})
+```
+
+`Service` is optional: any class with a static `contract` is a service. A
+scoped service extends `Service<Context>` and reads the call from
+`this.ctx`. A subclass with a constructor passes the context on with
+`super(ctx)`.
+
+`StdoutLog` writes no entry under `info`. A subclass sets another level
+with `protected override readonly level = "debug"`.
+
+An API replaces the log as it fills any contract: a class under
+`services/` whose static `contract` is `LogContract`. The log is a
+singleton, so that a singleton can hold it: a scoped class under the
+contract is a `CaptiveServiceError`.
+
 `invoke` on one endpoint takes the container as an option:
 `invoke(endpoint, raw, caller, { container })`. Without one, no contract
-resolves.
+resolves but the log, which `invoke` provides to any container that lacks
+one.

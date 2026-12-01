@@ -88,10 +88,41 @@ throw. One with extensions takes them first, then the detail. The detail is
 the `detail` of the problem, and is absent when the throw gives none.
 
 The package has a class for each common status, with no extensions:
-`BadRequestError`, `UnauthorizedError`, `NotFoundError`, `ConflictError`,
-`GoneError`, `UnprocessableContentError`, `TooManyRequestsError`,
-`NotImplementedError`, `BadGatewayError`, `ServiceUnavailableError`, and
-`GatewayTimeoutError`. The core answers with four of its own:
+`BadRequestError`, `UnauthorizedError`, `PaymentRequiredError`,
+`NotFoundError`, `MethodNotAllowedError`, `NotAcceptableError`,
+`RequestTimeoutError`, `ConflictError`, `GoneError`,
+`PreconditionFailedError`, `ContentTooLargeError`,
+`UnsupportedMediaTypeError`, `RangeNotSatisfiableError`,
+`UnprocessableContentError`, `LockedError`, `FailedDependencyError`,
+`PreconditionRequiredError`, `TooManyRequestsError`,
+`UnavailableForLegalReasonsError`, `NotImplementedError`,
+`BadGatewayError`, `ServiceUnavailableError`, `GatewayTimeoutError`, and
+`InsufficientStorageError`.
+
+A class declares the headers of its response with `headers`, a validator
+of each by its name in lower case. A throw gives them after the extensions
+and before the detail, and the OpenAPI document lists them under the
+response of every endpoint that declares the class.
+
+```ts
+export class QuotaExceeded extends apiary.error("quota_exceeded", 429, {
+  headers: z.object({ "retry-after": z.string() }),
+}) {}
+
+throw new QuotaExceeded({ "retry-after": "3600" }, "the quota is spent");
+```
+
+Five classes of the package declare one:
+
+| Class                      | Header             | Required |
+| -------------------------- | ------------------ | -------- |
+| `UnauthorizedError`        | `www-authenticate` | No       |
+| `MethodNotAllowedError`    | `allow`            | Yes      |
+| `RangeNotSatisfiableError` | `content-range`    | Yes      |
+| `TooManyRequestsError`     | `retry-after`      | Yes      |
+| `ServiceUnavailableError`  | `retry-after`      | No       |
+
+The core answers with four of its own:
 
 | Class               | Status | Answered                                                                 |
 | ------------------- | ------ | ------------------------------------------------------------------------ |
@@ -105,6 +136,13 @@ first, one that requires a caller with the second, and one with scopes with
 the third. `errorsOf(definition)` lists what an
 endpoint may answer with, `isApiaryError` tells an error of an API from any
 other, and `problemOf` makes the problem of one.
+
+## Services
+
+`Service` is the optional base class of a service. It holds the context of
+its constructor as `this.ctx`, and reads the log of the API from it as
+`this.log`: the service under `LogContract`, whose interface is `Log`. The
+core provides a class under it: see [`@open-apiary/core`](../core#the-log).
 
 ## Operation ids
 

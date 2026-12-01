@@ -24,6 +24,7 @@ src/
   endpoints/          the endpoints, as the default or the named exports of a file
   services/           one service class in each file, as its default export
   contracts/          the contracts of the services, as named exports
+  errors/             the error classes of the API, as named exports
   types/              the interfaces of the contracts
 ```
 
@@ -107,6 +108,7 @@ The build writes:
   _chunks/*.mjs      the code that two or more routes share
   index.mjs          the bundle: the data of the manifest, and a lazy import of each route
   contracts.mjs      every contract of the API
+  errors.mjs         every error class of the API
   services.mjs       the service classes of the API
   types.d.mts        every type under types/
   openapi.json       the OpenAPI document
@@ -268,7 +270,8 @@ export {};
 
 An endpoint answers with the errors that it declares, and with no other. An
 error is a class with a code and a status. `open-apiary` has one for each
-common status, and `apiary.error` makes one of your own:
+common status, and `apiary.error` makes one of your own, in a file under
+`errors/`:
 
 ```ts
 import { apiary, BadGatewayError } from "open-apiary";
@@ -307,8 +310,8 @@ defines it, with the media type `application/problem+json`:
 
 An error that the endpoint does not declare is a 500 that says nothing of
 the cause, whether it is an error of another endpoint or any other throw.
-The service hands it to the `onError` of `makeApiary`, which is where a
-server logs it. With no `withErrors`, an endpoint with a validator may
+The service hands it to the `onError` of `makeApiary`, which writes it to
+the log of the API unless a server sets its own. With no `withErrors`, an endpoint with a validator may
 answer with the 400 of `InvalidInputError`, one that requires a caller with
 the 401 of `UnauthorizedError`, and one with scopes with the 403 of
 `ForbiddenError`.

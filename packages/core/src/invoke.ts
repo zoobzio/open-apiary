@@ -14,17 +14,22 @@ import {
   DEFINITION,
   ForbiddenError,
   InvalidInputError,
+  LogContract,
   operationId,
   requiresCaller,
   UnauthorizedError,
 } from "@open-apiary/schema";
 
 import { InvalidOutputError, UnhandledEndpointError } from "./error";
+import { withBase } from "./services";
 
 /** The parts of an input, in the order the core parses them. */
 const PARTS = ["path", "query", "headers", "body"] as const;
 
-/** The container of a call with no container: it has no service. */
+/**
+ * The container of a call with no container: it has no service but the
+ * log.
+ */
 const EMPTY = makeContainer<Context>();
 
 /** The default authorization: the caller holds every scope of the endpoint. */
@@ -139,7 +144,7 @@ export const invoke = async <E extends AnyEndpoint>(
 
   if (caller === undefined) {
     if (requiresCaller(definition)) {
-      throw new UnauthorizedError("the request has no caller");
+      throw new UnauthorizedError({}, "the request has no caller");
     }
   } else if (
     definition.scopes.length > 0 &&
@@ -156,9 +161,11 @@ export const invoke = async <E extends AnyEndpoint>(
   if (definition.handler === undefined) {
     throw new UnhandledEndpointError(id);
   }
-  const scope = (options.container ?? EMPTY).scope({
+  const container = withBase(options.container ?? EMPTY);
+  const scope = container.scope({
     caller,
     endpoint: { id, method: definition.method, route: definition.route },
+    log: container.root.resolve(LogContract),
   });
   let body: unknown;
   try {

@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import type { Resolver, Service } from "../src";
+import type { Resolver, Disposal } from "../src";
 
 import {
   CaptiveServiceError,
@@ -54,13 +54,13 @@ class ScopedGreeter implements Greeter {
 /** Makes a class that records its disposal under a label. */
 const tracked = (label: string, log: string[], scoped: boolean) =>
   scoped
-    ? class implements Service {
+    ? class implements Disposal {
         static readonly scoped = true;
         dispose = (): void => {
           log.push(label);
         };
       }
-    : class implements Service {
+    : class implements Disposal {
         dispose = async (): Promise<void> => {
           await Promise.resolve();
           log.push(label);
@@ -270,9 +270,9 @@ describe("resolve", () => {
 });
 
 describe("dispose", () => {
-  const A = contract<Service>("a");
-  const B = contract<Service>("b");
-  const S = contract<Service>("s");
+  const A = contract<Disposal>("a");
+  const B = contract<Disposal>("b");
+  const S = contract<Disposal>("s");
 
   it("disposes the scoped services of a scope, the last one first", async () => {
     const log: string[] = [];
@@ -319,7 +319,7 @@ describe("dispose", () => {
 
   it("disposes every service when one fails", async () => {
     const log: string[] = [];
-    const failing = class implements Service {
+    const failing = class implements Disposal {
       static readonly scoped = true;
       dispose = (): void => {
         throw new Error("stuck");
@@ -337,7 +337,7 @@ describe("dispose", () => {
 
   it("throws several failures as one AggregateError", async () => {
     const failing = () =>
-      class implements Service {
+      class implements Disposal {
         static readonly scoped = true;
         dispose = (): void => {
           throw new Error("stuck");

@@ -4,9 +4,10 @@ import { join } from "node:path";
 
 import { build as obuild } from "obuild";
 
-import { CONTRACTS, SERVICES, TYPES } from "./constant";
+import { CONTRACTS, ERRORS, SERVICES, TYPES } from "./constant";
 import {
   contractsPath,
+  errorsPath,
   entryPath,
   routeFile,
   routeName,
@@ -17,7 +18,7 @@ import {
 /**
  * The inputs of the bundler, by output name. `index` is the entry module.
  * `routes/<id>` is the source file of one endpoint, or the stub of an
- * endpoint that is a named export or that comes from a preset. `contracts`, `services`, and `types` are the
+ * endpoint that is a named export or that comes from a preset. `contracts`, `services`, `errors`, and `types` are the
  * generated modules of each.
  */
 export const inputs = (kit: Kit): { [name: string]: string } => {
@@ -32,6 +33,9 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
   }
   if (kit.provides !== undefined) {
     map[SERVICES] = join(kit.root, servicesPath());
+  }
+  if (kit.raises !== undefined) {
+    map[ERRORS] = join(kit.root, errorsPath());
   }
   if (kit.typed === true) {
     map[TYPES] = join(kit.root, typesPath());
@@ -51,6 +55,8 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
  *   preset has some. A later layer imports them to fill or to resolve one.
  * - `services.mjs`, the list of the service classes, when the source or a
  *   preset has some. The bundle imports it.
+ * - `errors.mjs`, the error classes, when the source or a preset has
+ *   some. A later layer imports them to throw or to declare one.
  * - `types.mjs`, an empty module beside `types.d.mts`, when the source or a
  *   preset has types.
  * - `_chunks/*.mjs`, the code that two or more route modules import, such
