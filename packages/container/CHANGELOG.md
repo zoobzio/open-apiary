@@ -1,5 +1,79 @@
 # @open-apiary/container
 
+## 0.0.6
+
+### Patch Changes
+
+- [`088414a`](https://github.com/zoobzio/open-apiary/commit/088414ac98a2fd02bbd8dcd2b052425fac297669) Thanks [@zoobzio](https://github.com/zoobzio)! - A class that fills a contract is now a provider, in every name. The
+  runtime that `makeApiary` makes over a bundle, which the documentation
+  called a service too, is the engine: `Apiary` and `makeApiary` keep their
+  names.
+
+  - the base class `Service` is `Provider`;
+  - the types `ServiceClass`, `ContractedService`, and `AnyService` are
+    `ProviderClass`, `ContractedProvider`, and `AnyProvider`, and `isService`
+    is `isProvider`;
+  - the errors of the container change their names:
+    `UnregisteredServiceError` is `UnregisteredProviderError`, and so on for
+    `DuplicateProviderError`, `CircularProviderError`, and
+    `CaptiveProviderError`;
+  - the class `ContainerService` is `ContainerProvider`;
+  - the source directory `services/` is `providers/`, the build writes
+    `providers.mjs`, a package exports it as `./providers`, and the manifest
+    and the bundle list them under `providers`;
+  - in the kit, `scanServices` is `scanProviders`, `FoundService` is
+    `FoundProvider`, and the `services` of a `Kit` is `providers`.
+
+  `container.register` and `container.provide` keep their names. The
+  responses do not change: `ServiceUnavailableException` and its
+  `service_unavailable` are as before.
+
+  A build of this version does not read the `services` of a manifest that an
+  earlier one wrote, so a preset is built again with it.
+
+- [`a3736b6`](https://github.com/zoobzio/open-apiary/commit/a3736b644b11c58155fefdd1ce97486cb6cd57f5) Thanks [@zoobzio](https://github.com/zoobzio)! - An API declares its scopes once, and `withScopes` takes no other:
+
+  ```ts
+  declare module "open-apiary" {
+    interface Vocabulary {
+      scope: "users:read" | "users:write";
+    }
+  }
+  ```
+
+  The `scopes` of `apiary.config.ts` lists them for the build, which fails
+  for an endpoint, of the source or of a preset, that asks for a scope
+  outside the list. Without either, an endpoint asks for any scope, as
+  before.
+
+  `Scope` is now the type of such a scope name. The container had the word
+  for the unit of work of one call, and gives it up for "lifetime":
+
+  - the type `Scope` is `Lifetime`, and its class `ScopeService` is
+    `LifetimeProvider`;
+  - `container.scope(base)` is `container.lifetime(base)`;
+  - `static readonly scoped = true` on a service class is
+    `static readonly perLifetime = true`;
+  - the `what` of a `DisposedError` is `"lifetime"` where it was `"scope"`.
+
+  A service class with `scoped` changes the name of the flag. Nothing reads
+  the old name, so a class that keeps it is a singleton, with no error: it is
+  built once, from a context with no caller.
+
+  The Nuxt module takes the code of the server from a file of the app:
+  `server` names it, and its default export is the `ServerOptions`. `caller`
+  builds the caller of a request to an endpoint, and runs for no other
+  request of the app. `challenge`, `authorize`, and `onError` are the options
+  of `makeApiary`, which the module had no way to set.
+
+  ```ts
+  // server/apiary.ts
+  export default {
+    challenge: "Bearer",
+    caller: (event) => callerOf(event),
+  } satisfies ServerOptions;
+  ```
+
 ## 0.0.5
 
 ### Patch Changes

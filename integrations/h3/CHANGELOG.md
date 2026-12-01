@@ -1,5 +1,41 @@
 # @open-apiary/h3
 
+## 0.0.6
+
+### Patch Changes
+
+- [`a3736b6`](https://github.com/zoobzio/open-apiary/commit/a3736b644b11c58155fefdd1ce97486cb6cd57f5) Thanks [@zoobzio](https://github.com/zoobzio)! - What an endpoint declares and answers with is now an exception, in every
+  name. An error is what is left: a throw that no endpoint declares, and the
+  faults that the packages themselves report.
+
+  - `apiary.error` is `apiary.exception`, and `defineError` is
+    `defineException`;
+  - `withErrors` is `withExceptions`, and the `errors` of a definition is
+    `exceptions`;
+  - `ApiaryError` is `ApiaryException`, with `isApiaryException`,
+    `isExceptionClass`, and `exceptionsOf`;
+  - the types `ErrorSpec`, `ErrorOptions`, `ErrorArgs`, and `ErrorClass` are
+    `ExceptionSpec`, `ExceptionOptions`, `ExceptionArgs`, and
+    `ExceptionClass`;
+  - each stock class changes its suffix: `NotFoundError` is
+    `NotFoundException`, `InvalidInputError` is `InvalidInputException`, and
+    so on for all of them;
+  - the source directory `errors/` is `exceptions/`, the build writes
+    `exceptions.mjs`, a package exports it as `./exceptions`, and the manifest
+    lists the codes under `exceptions`;
+  - `UndeclaredError` is `UndeclaredExceptionError`.
+
+  The responses do not change: each `code`, `internal_error` among them, and
+  the `errors` extension of an invalid input are as before. `onError` keeps
+  its name, and so do the errors that are no exception, such as
+  `InvalidSourceError` and `DisposedError`.
+
+  A build of this version does not read the `errors` of a manifest that an
+  earlier one wrote, so a preset is built again with it.
+
+- Updated dependencies [[`a3736b6`](https://github.com/zoobzio/open-apiary/commit/a3736b644b11c58155fefdd1ce97486cb6cd57f5), [`088414a`](https://github.com/zoobzio/open-apiary/commit/088414ac98a2fd02bbd8dcd2b052425fac297669), [`a3736b6`](https://github.com/zoobzio/open-apiary/commit/a3736b644b11c58155fefdd1ce97486cb6cd57f5)]:
+  - open-apiary@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes
