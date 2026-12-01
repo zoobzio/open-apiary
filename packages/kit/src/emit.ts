@@ -3,6 +3,7 @@ import type { Identified, Kit } from "./types";
 
 import { extname, join, relative } from "node:path";
 
+import { stubPath } from "./preset";
 import {
   CONTRACTS,
   ENTRY_DIR,
@@ -183,9 +184,48 @@ export const types = (kit: Kit): string | undefined => {
 export const routeName = (id: string): string => `${ROUTES}/${id}`;
 
 /**
+ * The absolute path of the module whose default export is an endpoint: the
+ * bundler takes it as the input of the route module. It is the source file
+ * of an endpoint that is a default export, and the stub of one that is a
+ * named export or that comes from a preset.
+ *
+ * @param root - The absolute project root.
+ * @param endpoint - The endpoint.
+ */
+export const routeFile = (root: string, endpoint: Identified): string =>
+  endpoint.export === undefined ? endpoint.file : stubPath(root, endpoint.id);
+
+/** A name that an export clause can hold with no quotes. */
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
+/**
+ * Makes the source of the stub of an endpoint that is a named export, or
+ * nothing for any other endpoint. The stub exports that export of the
+ * source file as its default one, so the route module has the form of every
+ * other. The bundler writes a file with two endpoints or more once, as a
+ * chunk that their route modules share.
+ *
+ * @param root - The absolute project root.
+ * @param endpoint - The endpoint.
+ */
+export const named = (
+  root: string,
+  endpoint: Identified,
+): string | undefined => {
+  if (endpoint.export === undefined) {
+    return undefined;
+  }
+  const name = IDENTIFIER.test(endpoint.export)
+    ? endpoint.export
+    : JSON.stringify(endpoint.export);
+  const from = specifier(join(root, ENTRY_DIR, ROUTES), endpoint.file);
+  return `export { ${name} as default } from ${JSON.stringify(from)};\n`;
+};
+
+/**
  * Makes the source of the entry module. The module exports the bundle: each
  * endpoint by operation id, as its manifest entry and a `load` that imports
- * the source file of the endpoint. The import is dynamic, so the bundle
+ * the source file of the endpoint, or its stub. The import is dynamic, so the bundle
  * holds no validator and no handler. The bundler takes each source file as an
  * input of its own, so each `load` resolves to a route module. The
  * declaration of the bundle carries the type of each endpoint through the
@@ -211,7 +251,7 @@ export const entry = (kit: Kit): string => {
       lines.push(`    ${key}: ${JSON.stringify(value)},`);
     }
     lines.push(
-      `    load: () => import(${JSON.stringify(specifier(from, endpoint.file))}),`,
+      `    load: () => import(${JSON.stringify(specifier(from, routeFile(kit.root, endpoint)))}),`,
     );
     lines.push("  },");
   }

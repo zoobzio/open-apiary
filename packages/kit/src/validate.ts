@@ -179,7 +179,7 @@ export const validateConfig = (
  */
 export const whereOf = (endpoint: FoundEndpoint, root: string): string =>
   endpoint.preset === undefined
-    ? relative(root, endpoint.file)
+    ? `${relative(root, endpoint.file)}${endpoint.export === undefined ? "" : ` (\`${endpoint.export}\`)`}`
     : `${endpoint.preset} (${endpoint.definition.method} ${endpoint.definition.route})`;
 
 /** Whether two string lists hold the same members, in any order. */

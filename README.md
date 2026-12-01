@@ -21,13 +21,14 @@ is, so a config names no file:
 ```
 apiary.config.ts      the presets, the security scheme, the OpenAPI info
 src/
-  endpoints/          one endpoint in each file, as its default export
+  endpoints/          the endpoints, as the default or the named exports of a file
   services/           one service class in each file, as its default export
   contracts/          the contracts of the services, as named exports
   types/              the interfaces of the contracts
 ```
 
-An endpoint is the default export of a file under `endpoints/`. The route,
+An endpoint is the default export of a file under `endpoints/`, or a named
+one, so a file can hold several that are alike. The route,
 the validators, and the output validator are the arguments. The handler and
 the metadata are method calls:
 

@@ -62,14 +62,18 @@ export const walk = async (dir: string): Promise<string[]> => {
 const importer = () => createJiti(import.meta.url, { moduleCache: false });
 
 /**
- * Imports every file under the endpoints directory. The default export of
- * each one is an endpoint. An error that a file throws while it runs reaches
- * the caller.
+ * Imports every file under the endpoints directory. Each endpoint that a
+ * file exports is found, whether it is the default export or a named one,
+ * so one file can hold several. An export that is no endpoint, such as a
+ * validator that the endpoints share, is left alone, except the default
+ * one. An endpoint with two names counts once, and as the default export
+ * when that is one of them. An error that a file throws while it runs
+ * reaches the caller.
  *
  * @param dir - The absolute endpoints directory.
  * @param root - The absolute project root. Issues name files relative to it.
- * @throws InvalidSourceError when the default export of a file is not an
- * endpoint. The error lists every such file.
+ * @throws InvalidSourceError when a file exports no endpoint, or when its
+ * default export is not one. The error lists every such file.
  */
 export const scan = async (dir: string, root: string = dir): Promise<Found> => {
   const jiti = importer();
@@ -77,12 +81,39 @@ export const scan = async (dir: string, root: string = dir): Promise<Found> => {
   const issues: string[] = [];
   for (const file of await walk(dir)) {
     found.files.push(file);
-    const value = await jiti.import<unknown>(file, { default: true });
-    if (isEndpoint(value)) {
-      found.endpoints.push({ file, definition: value[DEFINITION] });
-    } else {
+    const where = relative(root, file);
+    const module = await jiti.import<unknown>(file);
+    const exports = record(module) ? module : {};
+    // The default export comes first, so it is the one that an endpoint
+    // with two names keeps.
+    const names = Object.keys(exports).sort(
+      (a, b) =>
+        Number(b === "default") - Number(a === "default") || a.localeCompare(b),
+    );
+    const seen = new Set<unknown>();
+    for (const name of names) {
+      const value = exports[name];
+      if (!isEndpoint(value)) {
+        if (name === "default") {
+          issues.push(
+            `${where}: the default export is not an endpoint — export one, or start the name of a helper with "_"`,
+          );
+        }
+        continue;
+      }
+      if (seen.has(value)) {
+        continue;
+      }
+      seen.add(value);
+      found.endpoints.push({
+        file,
+        definition: value[DEFINITION],
+        ...(name !== "default" && { export: name }),
+      });
+    }
+    if (seen.size === 0 && !("default" in exports)) {
       issues.push(
-        `${relative(root, file)}: the default export is not an endpoint — export one, or start the name of a helper with "_"`,
+        `${where}: the file exports no endpoint — export one, by default or by name, or start the name of a helper with "_"`,
       );
     }
   }

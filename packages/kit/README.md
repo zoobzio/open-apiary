@@ -16,7 +16,7 @@ pnpm add -D @open-apiary/kit
 ```
 apiary.config.ts      the presets, the security scheme, the OpenAPI info
 src/
-  endpoints/          one endpoint in each file, as its default export
+  endpoints/          the endpoints, as the default or the named exports of a file
   services/           one service class in each file, as its default export
   contracts/          the contracts of the services, as named exports
   types/              the interfaces of the contracts
@@ -24,7 +24,9 @@ src/
 
 Each directory is optional, and each has one rule:
 
-- `endpoints/` holds one endpoint in each file, as its default export. The
+- `endpoints/` holds the endpoints. A file exports one as its default
+  export, or several by name, so the endpoints that share a validator can
+  share a file. An export that is no endpoint is left alone. The
   kit imports every `.ts`, `.mts`, `.js`, and `.mjs` file under it through
   jiti, at every depth. The route is in the code of the endpoint: the path
   of the file means nothing.
@@ -123,8 +125,9 @@ The build writes:
   also lists the key of each contract of the API, under `contracts`, and
   of each one that a service fills, under `services`.
 - `routes/<id>.mjs`, one module for each endpoint. Its default export is
-  the endpoint.
-- `_chunks/*.mjs`, the code that two or more routes import. Each shared
+  the endpoint, whatever the name of its export in the source.
+- `_chunks/*.mjs`, the code that two or more routes import, such as a
+  source file that exports two endpoints. Each shared
   module is written once, so the routes that import it share one instance
   at runtime.
 - `index.mjs`, the bundle. Its default export is `{ endpoints }`, keyed by
@@ -253,7 +256,8 @@ not the endpoint that the manifest lists.
 
 The build fails with `InvalidSourceError` when:
 
-- a file under `endpoints/` has no endpoint as its default export;
+- a file under `endpoints/` exports no endpoint, or has a default export
+  that is not one;
 - a file under `services/` has no class with a static `contract` as its
   default export, or two files fill one contract;
 - a file under `contracts/` exports no contract, exports one by default, or

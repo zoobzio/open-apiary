@@ -21,6 +21,8 @@ import {
   entry,
   entryPath,
   manifest,
+  named,
+  routeFile,
   services as servicesModule,
   servicesPath,
   types as typesModule,
@@ -66,8 +68,8 @@ const identity = async (
  * bundler. A consumer that wants the endpoints or the document without a
  * bundle, such as a framework module, calls this one.
  *
- * The scan follows the layout of the source directory: an endpoint in each
- * file under `endpoints/`, a service class in each file under `services/`,
+ * The scan follows the layout of the source directory: the endpoints that
+ * each file under `endpoints/` exports, a service class in each file under `services/`,
  * the contracts under `contracts/`, and the types under `types/`.
  *
  * @param config - The kit config.
@@ -170,7 +172,7 @@ const list = async (dir: string, base = dir): Promise<string[]> => {
 /**
  * Runs the whole build. The function loads the config, generates the kit,
  * checks the `exports` of the `package.json`, empties the output directory, writes the entry module and the stub of each
- * endpoint of a preset, bundles them and the route modules, and writes the
+ * endpoint of a preset or of a named export, bundles them and the route modules, and writes the
  * manifest and the OpenAPI document beside them. The CLI runs this function.
  *
  * @param options - The root and the config path.
@@ -198,6 +200,10 @@ export const build = async (options: BuildOptions = {}): Promise<Output> => {
   for (const endpoint of kit.endpoints) {
     if (endpoint.preset !== undefined) {
       await write(endpoint.file, stub(endpoint.preset, endpoint.id));
+    }
+    const reexport = named(root, endpoint);
+    if (reexport !== undefined) {
+      await write(routeFile(root, endpoint), reexport);
     }
   }
   const services = servicesModule(kit);

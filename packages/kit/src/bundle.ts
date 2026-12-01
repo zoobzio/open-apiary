@@ -8,6 +8,7 @@ import { CONTRACTS, SERVICES, TYPES } from "./constant";
 import {
   contractsPath,
   entryPath,
+  routeFile,
   routeName,
   servicesPath,
   typesPath,
@@ -16,7 +17,7 @@ import {
 /**
  * The inputs of the bundler, by output name. `index` is the entry module.
  * `routes/<id>` is the source file of one endpoint, or the stub of an
- * endpoint of a preset. `contracts`, `services`, and `types` are the
+ * endpoint that is a named export or that comes from a preset. `contracts`, `services`, and `types` are the
  * generated modules of each.
  */
 export const inputs = (kit: Kit): { [name: string]: string } => {
@@ -24,7 +25,7 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
     index: join(kit.root, entryPath()),
   };
   for (const endpoint of kit.endpoints) {
-    map[routeName(endpoint.id)] = endpoint.file;
+    map[routeName(endpoint.id)] = routeFile(kit.root, endpoint);
   }
   if (kit.declares !== undefined) {
     map[CONTRACTS] = join(kit.root, contractsPath());
@@ -52,7 +53,8 @@ export const inputs = (kit: Kit): { [name: string]: string } => {
  *   preset has some. The bundle imports it.
  * - `types.mjs`, an empty module beside `types.d.mts`, when the source or a
  *   preset has types.
- * - `_chunks/*.mjs`, the code that two or more route modules import. The
+ * - `_chunks/*.mjs`, the code that two or more route modules import, such
+ *   as a source file that exports two endpoints. The
  *   bundler writes each shared module once, so the route modules that import
  *   it share one instance at runtime.
  *

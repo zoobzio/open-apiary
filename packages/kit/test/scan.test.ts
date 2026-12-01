@@ -65,14 +65,15 @@ describe("scan", () => {
     }
   });
 
-  it("rejects every file whose default export is not an endpoint", async () => {
+  it("rejects every file that exports no endpoint, or whose default export is not one", async () => {
     const issues = await rejected(
       scan(join(STRAYS, "src", "endpoints"), STRAYS),
     );
     expect(issues).toHaveLength(2);
     expect(issues[0]).toContain(join("src", "endpoints", "named.ts"));
-    expect(issues[0]).toContain("the default export is not an endpoint");
+    expect(issues[0]).toContain("the file exports no endpoint");
     expect(issues[1]).toContain(join("src", "endpoints", "plain.ts"));
+    expect(issues[1]).toContain("the default export is not an endpoint");
   });
 
   it("lets an error a module throws reach the caller", async () => {

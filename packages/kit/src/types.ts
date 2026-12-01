@@ -23,7 +23,7 @@ export interface OpenApiConfig {
  *
  * ```
  * src/
- *   endpoints/   one endpoint in each file, as its default export
+ *   endpoints/   the endpoints, as the default or the named exports of a file
  *   services/    one service class in each file, as its default export
  *   contracts/   the contracts of the services, as named exports
  *   types/       the interfaces of the contracts, and any other type
@@ -96,6 +96,13 @@ export interface FoundEndpoint {
    * the preset again.
    */
   file: string;
+
+  /**
+   * The name of the export of the file that is the endpoint, when it is not
+   * the default one. The build writes a stub for such an endpoint: a module
+   * whose default export is that export of the file.
+   */
+  export?: string;
 
   /** The definition of the endpoint. */
   definition: AnyDefinition;

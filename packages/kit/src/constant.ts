@@ -24,7 +24,8 @@ export const SOURCE = "./src";
 
 /**
  * The directory of the endpoints, under the source directory. The build
- * imports every file under it, and each one exports an endpoint by default.
+ * imports every file under it, and each one exports an endpoint or more, by
+ * default or by name.
  */
 export const ENDPOINTS = "endpoints";
 
