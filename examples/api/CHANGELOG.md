@@ -1,5 +1,13 @@
 # @open-apiary/example-api
 
+## 0.1.5
+
+### Patch Changes
+
+- Updated dependencies [[`c077701`](https://github.com/zoobzio/open-apiary/commit/c077701c8eebd3ba6907cc2e1b09b2c3d2dd4247)]:
+  - open-apiary@0.0.5
+  - @open-apiary/example-preset@0.1.5
+
 ## 0.1.4
 
 ### Patch Changes
