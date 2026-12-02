@@ -1,5 +1,26 @@
 # @open-apiary/nuxt
 
+## 0.0.8
+
+### Patch Changes
+
+- [`b80e408`](https://github.com/zoobzio/open-apiary/commit/b80e4080c0653cc7ddc585b4d483322d4e22db5c) Thanks [@zoobzio](https://github.com/zoobzio)! - The module types each route of the API for Nitro, from the types that the
+  package ships beside its document. `$fetch` and `useFetch` know what a
+  route answers, with no client and no import:
+
+  ```ts
+  const user = await $fetch("/api/users/123"); // the `User` of the document
+  ```
+
+  The type is the JSON body of the response with the status of the endpoint,
+  and `undefined` for an endpoint with no body. A package of an earlier
+  build, with no `openapi.d.ts`, mounts as before, and its routes have no
+  type.
+
+- Updated dependencies [[`9fff918`](https://github.com/zoobzio/open-apiary/commit/9fff9185ff7bf5067ab7924e619bb2037eb095b2)]:
+  - @open-apiary/h3@0.0.8
+  - open-apiary@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

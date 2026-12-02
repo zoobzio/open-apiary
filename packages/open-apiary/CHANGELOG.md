@@ -1,5 +1,14 @@
 # open-apiary
 
+## 0.0.8
+
+### Patch Changes
+
+- Updated dependencies [[`9fff918`](https://github.com/zoobzio/open-apiary/commit/9fff9185ff7bf5067ab7924e619bb2037eb095b2)]:
+  - @open-apiary/schema@0.0.8
+  - @open-apiary/core@0.0.8
+  - @open-apiary/container@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes
