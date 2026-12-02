@@ -1,5 +1,13 @@
 # @open-apiary/example-api
 
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @open-apiary/example-preset@0.1.7
+  - open-apiary@0.0.7
+
 ## 0.1.6
 
 ### Patch Changes
