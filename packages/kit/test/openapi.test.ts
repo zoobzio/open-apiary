@@ -270,6 +270,74 @@ describe("derive", () => {
     });
   });
 
+  it("makes a multipart and a urlencoded request body from a form of text", () => {
+    const doc = document([
+      identifiedOf(
+        apiary
+          .POST("/users", { form: User }, User)
+          .handle(() => ({ id: "", name: "" })),
+        "src/create.ts",
+      ),
+    ]);
+    const schema = {
+      type: "object",
+      properties: { id: { type: "string" }, name: { type: "string" } },
+      required: ["id", "name"],
+    };
+    const op = operationOf(doc, "/users", "post");
+    expect(op.requestBody).toEqual({
+      required: true,
+      content: {
+        "multipart/form-data": { schema },
+        "application/x-www-form-urlencoded": { schema },
+      },
+    });
+    expect(Object.keys(op.responses as object)).toEqual([
+      "201",
+      "400",
+      "415",
+      "500",
+    ]);
+  });
+
+  it("makes a multipart request body alone from a form with a file", () => {
+    const Image = z.file().meta({ id: "Image" });
+    const forms = {
+      plain: z.object({ image: z.file() }),
+      listed: z.object({ images: z.array(z.file()).optional() }),
+      model: z.object({ image: Image }),
+    };
+    for (const [name, form] of Object.entries(forms)) {
+      const doc = document([
+        identifiedOf(
+          apiary
+            .POST("/avatars", { form }, User)
+            .handle(() => ({ id: "", name: "" })),
+          "src/avatar.ts",
+        ),
+      ]);
+      const body = operationOf(doc, "/avatars", "post").requestBody as {
+        content: Record<string, unknown>;
+      };
+      expect(Object.keys(body.content), name).toEqual(["multipart/form-data"]);
+    }
+  });
+
+  it("rejects an endpoint with a body and a form", () => {
+    const found = endpointOf(
+      apiary
+        .POST("/users", { body: User }, User)
+        .handle(() => ({ id: "", name: "" })),
+      "src/create.ts",
+      { input: { body: User, form: User } },
+    );
+    const error = thrown(
+      () => document([{ ...found, id: "postUsers" }]),
+      InvalidSourceError,
+    );
+    expect(error.issues[0]).toContain("a `body` and a `form`");
+  });
+
   it("makes an optional request body from an optional validator", () => {
     const doc = document([
       identifiedOf(
@@ -564,7 +632,10 @@ describe("derive", () => {
         items: {
           type: "object",
           properties: {
-            in: { type: "string", enum: ["path", "query", "header", "body"] },
+            in: {
+              type: "string",
+              enum: ["path", "query", "header", "body", "form"],
+            },
             pointer: { type: "string" },
             detail: { type: "string" },
           },

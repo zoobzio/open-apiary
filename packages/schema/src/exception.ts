@@ -196,7 +196,7 @@ export const problemOf = (
 
 /** The validator of one issue of an invalid input. */
 export const Issue = z.object({
-  in: z.enum(["path", "query", "header", "body"]),
+  in: z.enum(["path", "query", "header", "body", "form"]),
   pointer: z.string(),
   detail: z.string(),
 });
@@ -306,7 +306,12 @@ export class ContentTooLargeException extends defineException(
   413,
 ) {}
 
-/** The body of the request has a media type that the endpoint does not take. The status is 415. */
+/**
+ * The body of the request has a media type that the endpoint does not take.
+ * The status is 415. The core throws it for an endpoint with a `form`
+ * validator when the request carries no form, and such an endpoint may
+ * answer with it with no `withExceptions`.
+ */
 export class UnsupportedMediaTypeException extends defineException(
   "unsupported_media_type",
   415,
@@ -400,7 +405,8 @@ export const requiresCaller = (definition: AnyDefinition): boolean =>
 
 /**
  * Lists the exceptions that an endpoint may answer with: `InvalidInputException`
- * when it has a validator, `UnauthorizedException` when it requires a caller,
+ * when it has a validator, `UnsupportedMediaTypeException` when it takes a
+ * form, `UnauthorizedException` when it requires a caller,
  * `ForbiddenException` when it has scopes, then each class of `withExceptions`. The core answers with these and with no other. The
  * kit documents these and the 500 of {@link InternalException}.
  */
@@ -410,6 +416,9 @@ export const exceptionsOf = (
   const implicit: ExceptionSpec[] = [];
   if (Object.values(definition.input).some((part) => part !== undefined)) {
     implicit.push(InvalidInputException);
+  }
+  if (definition.input.form !== undefined) {
+    implicit.push(UnsupportedMediaTypeException);
   }
   if (requiresCaller(definition)) {
     implicit.push(UnauthorizedException);

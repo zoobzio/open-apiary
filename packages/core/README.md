@@ -106,8 +106,11 @@ try {
    status 401. Then it checks the scopes of the endpoint against the caller
    with `authorize`. A failure is `ForbiddenException`, status 403. The default requires every
    scope of the endpoint in the scopes of the caller.
-2. It parses `path`, `query`, `headers`, and `body` with the validators of
-   the endpoint. A missing `path`, `query`, or `headers` is an empty object.
+2. It parses `path`, `query`, `headers`, and `body` or `form` with the
+   validators of the endpoint. A missing `path`, `query`, or `headers` is an
+   empty object. The `form` of the input is a `FormData`, or an object with
+   one member for each field. An endpoint with a `form` validator and an
+   input with no form is `UnsupportedMediaTypeException`, status 415.
    A failure is `InvalidInputException`, status 400. Its `errors` extension
    lists the issues of every part: where the value is (`in`), its JSON
    Pointer (`pointer`), and what is wrong with it (`detail`).

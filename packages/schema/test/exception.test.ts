@@ -240,6 +240,14 @@ describe("exceptionsOf", () => {
     expect(exceptionsOf(endpoint[DEFINITION])).toEqual([InvalidInputException]);
   });
 
+  it("has the unsupported media type for an endpoint with a form", () => {
+    const endpoint = apiary.POST("/users", { form: User }, User);
+    expect(codes(endpoint[DEFINITION])).toEqual([
+      "invalid_input",
+      "unsupported_media_type",
+    ]);
+  });
+
   it("has the unauthorized for an endpoint that requires a caller", () => {
     const endpoint = apiary.GET("/me", {}, User).withAuth();
     expect(exceptionsOf(endpoint[DEFINITION])).toEqual([UnauthorizedException]);

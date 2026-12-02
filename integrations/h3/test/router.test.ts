@@ -382,6 +382,75 @@ describe("a call", () => {
     expect(body.errors[0].in).toBe("body");
   });
 
+  it("reads a multipart form, with its file", async () => {
+    const form = new FormData();
+    form.set("name", "ada");
+    form.set("tags", "one");
+    form.set("image", new File(["pixels"], "ada.png", { type: "image/png" }));
+    const res = await send("/api/avatars", { method: "POST", body: form });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      name: "ada",
+      tags: ["one"],
+      image: "ada.png",
+      size: 6,
+    });
+  });
+
+  it("reads a urlencoded form", async () => {
+    const res = await send("/api/avatars", {
+      method: "POST",
+      body: new URLSearchParams([
+        ["name", "ada"],
+        ["tags", "one"],
+        ["tags", "two"],
+      ]),
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      name: "ada",
+      tags: ["one", "two"],
+      image: null,
+      size: 0,
+    });
+  });
+
+  it("answers 400 for a form that fails its validator", async () => {
+    const res = await send("/api/avatars", {
+      method: "POST",
+      body: new URLSearchParams({ name: "" }),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toMatchObject([
+      { in: "form", pointer: "#/name" },
+    ]);
+  });
+
+  it("answers 400 for a multipart body that does not parse", async () => {
+    const res = await send("/api/avatars", {
+      method: "POST",
+      headers: { "content-type": "multipart/form-data; boundary=x" },
+      body: "nonsense",
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("answers 415 for a JSON body to an endpoint that takes a form", async () => {
+    const res = await json("POST", "/api/avatars", { name: "ada" });
+    expect(res.status).toBe(415);
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    expect((await res.json()).code).toBe("unsupported_media_type");
+  });
+
+  it("still reads a urlencoded body for an endpoint with a body", async () => {
+    const res = await send("/api/users", {
+      method: "POST",
+      body: new URLSearchParams({ name: "Grace" }),
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ id: FOUND, name: "Grace" });
+  });
+
   it("answers a 204 with no body", async () => {
     const res = await send(`/api/users/${FOUND}`, { method: "DELETE" });
     expect(res.status).toBe(204);

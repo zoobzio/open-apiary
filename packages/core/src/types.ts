@@ -17,12 +17,18 @@ import type {
  * request carried, with no parse. The core runs the validators of the
  * endpoint on it. A missing `path`, `query`, or `headers` counts as an empty
  * object.
+ *
+ * `form` is the form of a request that carried one, as a `FormData` or as
+ * an object with one member for each field. A request with any other body
+ * has none, and an endpoint with a `form` validator then answers with a
+ * 415.
  */
 export interface RawInput {
   path?: unknown;
   query?: unknown;
   headers?: unknown;
   body?: unknown;
+  form?: unknown;
 }
 
 /**

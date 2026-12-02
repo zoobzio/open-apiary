@@ -317,8 +317,8 @@ The build fails with `InvalidSourceError` when:
 
 The document lists the exceptions of each operation under `responses`, as
 `application/problem+json`: the classes of `withExceptions`, a 400 for an
-endpoint with a validator, a 401 for one that requires a caller, a 403 for
-one with scopes, and a 500. The schema
+endpoint with a validator, a 415 for one that takes a form, a 401 for one
+that requires a caller, a 403 for one with scopes, and a 500. The schema
 of each exception is under `components.schemas`, named after its code:
 `user_not_found` is `UserNotFoundProblem`. Several exceptions of one status
 are a `oneOf`.

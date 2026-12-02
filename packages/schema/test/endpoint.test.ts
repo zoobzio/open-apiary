@@ -426,6 +426,27 @@ describe("types", () => {
     apiary.DELETE("/users", { body: z.string() }, User);
   });
 
+  it("types the form of a POST from its validator", () => {
+    const Form = z.object({ name: z.string(), image: z.file() });
+    apiary.POST("/avatars", { form: Form }, User).handle((_ctx, input) => {
+      expectTypeOf(input.form).toEqualTypeOf<{ name: string; image: File }>();
+      expectTypeOf(input).not.toHaveProperty("body");
+      return { id: "1", name: input.form.name };
+    });
+  });
+
+  it("rejects a form on GET and DELETE, and beside a body", () => {
+    const Form = z.object({ name: z.string() });
+    // @ts-expect-error -- GET takes no form
+    apiary.GET("/users", { form: Form }, User);
+    // @ts-expect-error -- DELETE takes no form
+    apiary.DELETE("/users", { form: Form }, User);
+    // @ts-expect-error -- an endpoint takes a body or a form, not both
+    apiary.POST("/users", { body: Form, form: Form }, User);
+    // @ts-expect-error -- a form is an object of fields
+    apiary.POST("/users", { form: z.string() }, User);
+  });
+
   it("requires a path validator for a route with parameters", () => {
     // @ts-expect-error -- `{id}` needs a `path` validator
     apiary.GET("/users/{id}", {}, User);

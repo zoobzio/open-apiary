@@ -61,6 +61,29 @@ export const endpoints = {
   postUsers: apiary
     .POST("/users", { body: z.object({ name: z.string().min(1) }) }, User)
     .handle((_ctx, input) => ({ id: FOUND, name: input.body.name })),
+  postAvatars: apiary
+    .POST(
+      "/avatars",
+      {
+        form: z.object({
+          name: z.string().min(1),
+          tags: z.array(z.string()).default([]),
+          image: z.file().optional(),
+        }),
+      },
+      z.object({
+        name: z.string(),
+        tags: z.array(z.string()),
+        image: z.string().nullable(),
+        size: z.number(),
+      }),
+    )
+    .handle(async (_ctx, input) => ({
+      name: input.form.name,
+      tags: input.form.tags,
+      image: input.form.image?.name ?? null,
+      size: (await input.form.image?.text())?.length ?? 0,
+    })),
   deleteUsersById: apiary
     .DELETE("/users/{id}", { path: z.object({ id: z.uuid() }) }, z.void())
     .handle(() => undefined)

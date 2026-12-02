@@ -5,15 +5,49 @@ import type { RouteOptions } from "./types";
 import {
   defineEventHandler,
   getQuery,
+  getRequestHeader,
   getRequestHeaders,
   getRouterParams,
   readBody,
+  readFormData,
   setResponseHeaders,
   setResponseStatus,
 } from "h3";
 
 /** The methods that carry a body. */
 const WITH_BODY = new Set(["POST", "PUT", "PATCH"]);
+
+/** The media type of a request, in lower case and with no parameter. */
+const mediaOf = (event: H3Event): string =>
+  (getRequestHeader(event, "content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
+
+/**
+ * Reads the body of a request. A `multipart/form-data` body is a form. An
+ * `application/x-www-form-urlencoded` body is a form too, and stays a
+ * body, so an endpoint with a `body` validator reads it as before. Any
+ * other body is a body alone. A multipart body that does not parse is a
+ * form with no field, so the validator of the endpoint names what it
+ * lacks.
+ */
+const read = async (
+  event: H3Event,
+): Promise<{ body?: unknown; form?: unknown }> => {
+  const media = mediaOf(event);
+  if (media === "multipart/form-data") {
+    try {
+      return { form: await readFormData(event) };
+    } catch {
+      return { form: {} };
+    }
+  }
+  const body: unknown = await readBody(event);
+  return media === "application/x-www-form-urlencoded"
+    ? { body, form: body ?? {} }
+    : { body };
+};
 
 /**
  * Returns the caller of a request: `event.context.apiary.caller` when a
@@ -50,7 +84,8 @@ export const toH3Route = (route: string, base = ""): string => {
 /**
  * Makes the event handler of one endpoint of an engine. The handler reads
  * the path parameters of the router, the query, the headers, and the body,
- * and hands them to the engine with the caller of the request. What the
+ * which is a form when the request sends one as `multipart/form-data` or
+ * as `application/x-www-form-urlencoded`, and hands them to the engine with the caller of the request. What the
  * engine answers becomes the response: the status and the body of the
  * endpoint, or the problem details object of an exception, as
  * `application/problem+json`. A result with no body is an empty response.
@@ -87,7 +122,7 @@ export const defineApiaryRoute = <B extends Bundle>(
       path: getRouterParams(event, { decode: true }),
       query: getQuery(event),
       headers: getRequestHeaders(event),
-      body: WITH_BODY.has(method) ? await readBody(event) : undefined,
+      ...(WITH_BODY.has(method) && (await read(event))),
     };
     const { status, body, headers } = await apiary.respond(
       id,

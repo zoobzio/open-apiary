@@ -107,7 +107,7 @@ const define =
  * The definition functions, one for each method. Each takes the route, the
  * validators of the input, and the validator of the output. The route is an
  * OpenAPI path: `/users/{id}`. The `path` validator has one member for each
- * parameter of the route. `GET` and `DELETE` take no `body`.
+ * parameter of the route. `GET` and `DELETE` take no `body` and no `form`.
  *
  * ```ts
  * export default apiary
@@ -115,6 +115,25 @@ const define =
  *   .handle((_ctx, input) => users.find(input.path.id))
  *   .withScopes("users:read")
  *   .withTags("users");
+ * ```
+ *
+ * An endpoint that takes a form names a `form` validator in place of
+ * `body`: an object with one member for each field. The request is then a
+ * `multipart/form-data` body, or an `application/x-www-form-urlencoded`
+ * one when no field is a file. A field arrives as text, so a number needs
+ * `z.coerce`, as in a query. A file is a `z.file()`, and a field that
+ * repeats is a `z.array()`.
+ *
+ * ```ts
+ * export default apiary
+ *   .POST(
+ *     "/avatars",
+ *     { form: z.object({ name: z.string(), image: z.file() }) },
+ *     Avatar,
+ *   )
+ *   .handle((ctx, input) =>
+ *     ctx.resolve(Avatars).store(input.form.name, input.form.image),
+ *   );
  * ```
  *
  * `contract` makes the contract of a provider: the token that a provider

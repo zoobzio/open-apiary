@@ -3,13 +3,14 @@ import {
   ForbiddenException,
   InvalidInputException,
   UnauthorizedException,
+  UnsupportedMediaTypeException,
   apiary,
 } from "@open-apiary/schema";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
 import { InvalidOutputError, UnhandledEndpointError } from "../src/error";
-import { invoke, parseInput, pointerOf } from "../src/invoke";
+import { formOf, invoke, parseInput, pointerOf } from "../src/invoke";
 import {
   User,
   anonymous,
@@ -332,5 +333,83 @@ describe("pointerOf", () => {
 
   it("escapes a key, as RFC 6901 says", () => {
     expect(pointerOf(["a/b", "c~d", "e f"])).toBe("#/a~1b/c~0d/e%20f");
+  });
+});
+
+describe("a form", () => {
+  const Upload = z.object({
+    title: z.string(),
+    size: z.coerce.number().optional(),
+    tags: z.array(z.string()).default([]),
+    files: z.array(z.file()).optional(),
+  });
+  const upload = apiary
+    .POST(
+      "/uploads",
+      { form: Upload },
+      z.object({ names: z.array(z.string()) }),
+    )
+    .handle((_ctx, input) => ({
+      names: [
+        input.form.title,
+        ...input.form.tags,
+        ...(input.form.files ?? []).map((file) => file.name),
+      ],
+    }));
+
+  /** Returns what a function throws. */
+  const thrownBy = (run: () => unknown): unknown => {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    throw new Error("expected a throw");
+  };
+
+  it("parses a FormData, with its files", async () => {
+    const form = new FormData();
+    form.set("title", "report");
+    form.append("tags", "a");
+    form.append("tags", "b");
+    form.append("files", new File(["x"], "x.txt"));
+    const result = await invoke(upload, { form }, anonymous);
+    expect(result.body).toEqual({ names: ["report", "a", "b", "x.txt"] });
+  });
+
+  it("parses an object of fields", () => {
+    expect(
+      parseInput({ form: Upload }, { form: { title: "t", size: "3" } }),
+    ).toEqual({ form: { title: "t", size: 3, tags: [] } });
+  });
+
+  it("makes a list of the one value of a field that takes a list", () => {
+    const form = new FormData();
+    form.set("title", "t");
+    form.set("tags", "a");
+    expect(formOf(Upload, form)).toEqual({ title: "t", tags: ["a"] });
+    expect(formOf(Upload, { title: "t", tags: "a" })).toEqual({
+      title: "t",
+      tags: ["a"],
+    });
+  });
+
+  it("keeps a field that repeats as a list, for the validator to refuse", () => {
+    const form = new FormData();
+    form.append("title", "a");
+    form.append("title", "b");
+    const error = thrownBy(() => parseInput({ form: Upload }, { form }));
+    expect(error).toBeInstanceOf(InvalidInputException);
+    expect((error as InvalidInputException).extensions.errors).toMatchObject([
+      { in: "form", pointer: "#/title" },
+    ]);
+  });
+
+  it("refuses an input with no form with a 415", async () => {
+    const error = await rejection(
+      invoke(upload, { body: { title: "t" } }, anonymous),
+    );
+    expect(error).toBeInstanceOf(UnsupportedMediaTypeException);
+    expect((error as UnsupportedMediaTypeException).status).toBe(415);
   });
 });

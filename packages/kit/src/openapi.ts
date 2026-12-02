@@ -524,10 +524,64 @@ const exceptionResponses = (
   return responses;
 };
 
+/** The media type of a form that can hold a file. */
+const MULTIPART = "multipart/form-data";
+
+/** The media type of a form of text fields. */
+const URLENCODED = "application/x-www-form-urlencoded";
+
+/** Whether a schema has a file in it, at any depth: a string of binary format. */
+const binary = (node: unknown): boolean => {
+  if (Array.isArray(node)) {
+    return node.some(binary);
+  }
+  if (!record(node)) {
+    return false;
+  }
+  return (
+    (node.type === "string" && node.format === "binary") ||
+    Object.values(node).some(binary)
+  );
+};
+
+/**
+ * Makes the request body of an endpoint that takes a form. The content is
+ * `multipart/form-data`, and `application/x-www-form-urlencoded` too when
+ * no field of the form is a file. A model that the form reaches is read
+ * for a file too.
+ */
+const formBody = (validator: z.ZodObject, models: Models): Schema => {
+  const schema = models.schema(validator, "input");
+  let files = binary(models.members(validator, "input"));
+  const seen = new Set<string>();
+  const reach = (node: unknown): void => {
+    references(node, (ref) => {
+      const name = ref.startsWith(COMPONENTS)
+        ? ref.slice(COMPONENTS.length)
+        : undefined;
+      if (name === undefined || seen.has(name)) {
+        return;
+      }
+      seen.add(name);
+      const model = models.components().get(name);
+      files ||= binary(model);
+      reach(model);
+    });
+  };
+  reach(schema);
+  return {
+    required: true,
+    content: {
+      [MULTIPART]: { schema },
+      ...(!files && { [URLENCODED]: { schema } }),
+    },
+  };
+};
+
 /**
  * Makes the operation of an endpoint. The operation has the id, the tags,
- * the parameters of `path`, `query`, and `headers`, the request body, the
- * success response, each exception response, and the security requirement. The
+ * the parameters of `path`, `query`, and `headers`, the request body, which
+ * is JSON for a `body` and a form for a `form`, the success response, each exception response, and the security requirement. The
  * `spec` of the endpoint merges over it, less `operationId`.
  */
 const operation = (
@@ -553,7 +607,19 @@ const operation = (
     inferred.parameters = params;
   }
 
-  if (input.body) {
+  if (input.body && input.form) {
+    throw new Error(
+      "the endpoint has a `body` and a `form` — a request has one body, so an endpoint takes one of the two",
+    );
+  }
+  if (input.form) {
+    if (definition.method === "GET" || definition.method === "DELETE") {
+      throw new Error(
+        `a ${definition.method} has no body, so the endpoint cannot take a \`form\``,
+      );
+    }
+    inferred.requestBody = formBody(input.form, models);
+  } else if (input.body) {
     inferred.requestBody = {
       required: !input.body.safeParse(undefined).success,
       content: {

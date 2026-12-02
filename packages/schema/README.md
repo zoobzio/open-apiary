@@ -16,7 +16,7 @@ pnpm add open-apiary zod
 and `DELETE`. Each takes the route, the validators of the input, and the
 validator of the output. The route is an OpenAPI path. A `path` validator
 has one member for each parameter of the route. `GET` and `DELETE` take no
-`body`.
+`body` and no `form`.
 
 ```ts
 import { apiary, ConflictException } from "open-apiary";
@@ -31,6 +31,40 @@ export default apiary
   .withTags("users")
   .withSpec({ summary: "Create a user" });
 ```
+
+### Forms
+
+An endpoint that takes a form names a `form` validator in place of `body`:
+an object with one member for each field. An endpoint has one of the two,
+and not both.
+
+```ts
+export default apiary
+  .POST(
+    "/avatars",
+    {
+      form: z.object({
+        name: z.string(),
+        size: z.coerce.number().optional(),
+        tags: z.array(z.string()).default([]),
+        image: z.file().mime(["image/png", "image/jpeg"]),
+      }),
+    },
+    Avatar,
+  )
+  .handle((ctx, input) =>
+    ctx.resolve(AvatarsContract).store(input.form.name, input.form.image),
+  );
+```
+
+- The request is a `multipart/form-data` body, or an
+  `application/x-www-form-urlencoded` one. The OpenAPI document lists both,
+  and `multipart/form-data` alone when a field is a file.
+- A field arrives as text, so a number needs `z.coerce`, as in a query.
+- A file is a `z.file()`, and the handler reads a `File`.
+- A field that repeats is a `z.array()`. One value is a list of one.
+- A request with any other body, such as JSON, is a 415: the endpoint may
+  answer with `UnsupportedMediaTypeException`, with no `withExceptions`.
 
 - `handle` sets the handler. It receives the context and the parsed input.
   The context has the `caller`, the `endpoint`, and `resolve`, which

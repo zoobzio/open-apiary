@@ -50,7 +50,10 @@ router.get(
 
 The handler reads the path parameters of the router, the query, the
 headers, and the body, and hands them to the engine with the caller of the
-request. What the engine answers becomes the response: the status and the
+request. A `multipart/form-data` or `application/x-www-form-urlencoded`
+body is the `form` of an endpoint that takes one, with each file as a
+`File`. h3 reads the whole form into memory, so the server in front of it
+sets the limit of the size of a body. What the engine answers becomes the response: the status and the
 body of the endpoint, or the problem details object of an exception, as
 `application/problem+json`. An error that the endpoint does not declare is
 a 500, which the engine hands to its `onError`: no error of an endpoint

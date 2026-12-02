@@ -26,19 +26,28 @@ export interface Validators {
   headers?: z.ZodObject;
 }
 
-/** The validators of an endpoint with a body. */
+/**
+ * The validators of an endpoint with a body. `body` validates a JSON body.
+ * `form` validates a form: a `multipart/form-data` body, or an
+ * `application/x-www-form-urlencoded` one. Each member of the object is one
+ * field of the form. An endpoint has one of the two, and not both.
+ */
 export interface BodyValidators extends Validators {
   body?: z.ZodType;
+  form?: z.ZodObject;
 }
 
 /**
  * The validators that a method accepts. `GET` and `DELETE` have no body, so
- * `body` is `never` for them, and a `body` member fails even beside other
- * members.
+ * `body` and `form` are `never` for them, and such a member fails even
+ * beside other members. Any other method takes a `body` or a `form`, and
+ * not both.
  */
 export type ValidatorsOf<M extends Method> = M extends "GET" | "DELETE"
-  ? Validators & { body?: never }
-  : BodyValidators;
+  ? Validators & { body?: never; form?: never }
+  :
+      | (Validators & { body?: z.ZodType; form?: never })
+      | (Validators & { body?: never; form?: z.ZodObject });
 
 /**
  * The rule that binds the `path` validator to the route. A route with

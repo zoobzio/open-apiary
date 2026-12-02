@@ -18,13 +18,14 @@ import {
   operationId,
   requiresCaller,
   UnauthorizedException,
+  UnsupportedMediaTypeException,
 } from "@open-apiary/schema";
 
 import { InvalidOutputError, UnhandledEndpointError } from "./error";
 import { withBase } from "./providers";
 
 /** The parts of an input, in the order the core parses them. */
-const PARTS = ["path", "query", "headers", "body"] as const;
+const PARTS = ["path", "query", "headers", "body", "form"] as const;
 
 /**
  * The container of a call with no container: it has no provider but the
@@ -42,7 +43,64 @@ const IN = {
   query: "query",
   headers: "header",
   body: "body",
+  form: "form",
 } as const;
+
+/** The validators that wrap another one, which decides the shape of the value. */
+const WRAPPERS = new Set([
+  "optional",
+  "nullable",
+  "default",
+  "prefault",
+  "nonoptional",
+  "readonly",
+  "catch",
+]);
+
+/** Whether a validator takes a list, under any wrapper. */
+const listed = (validator: z.ZodType): boolean => {
+  const def = validator._zod.def as {
+    type: string;
+    innerType?: z.ZodType;
+    in?: z.ZodType;
+  };
+  if (def.type === "array") {
+    return true;
+  }
+  if (WRAPPERS.has(def.type) && def.innerType !== undefined) {
+    return listed(def.innerType);
+  }
+  return def.type === "pipe" && def.in !== undefined && listed(def.in);
+};
+
+/**
+ * Makes the value that the `form` validator parses, from the form of a
+ * request: a `FormData`, or an object with one member for each field. A
+ * form has no lists: a field repeats, or it does not. So a field whose
+ * validator takes a list is always a list here, even with one value, and
+ * any other field is a list only when it repeats.
+ */
+export const formOf = (validator: z.ZodObject, raw: unknown): unknown => {
+  let fields: { [name: string]: unknown };
+  if (typeof FormData !== "undefined" && raw instanceof FormData) {
+    fields = {};
+    for (const name of new Set(raw.keys())) {
+      const values = raw.getAll(name);
+      fields[name] = values.length === 1 ? values[0] : values;
+    }
+  } else if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    fields = { ...raw };
+  } else {
+    return raw;
+  }
+  for (const [name, field] of Object.entries(validator.shape)) {
+    const value = fields[name];
+    if (value !== undefined && !Array.isArray(value) && listed(field)) {
+      fields[name] = [value];
+    }
+  }
+  return fields;
+};
 
 /**
  * Makes the JSON Pointer of a path, as a URI fragment: `["a", 0]` becomes
@@ -66,8 +124,11 @@ const issuesOf = (error: z.ZodError): OutputIssue[] =>
 /**
  * Parses each part of a raw input with its validator. A part with no
  * validator is left out of the result. The function parses every part before
- * it fails, so the error lists the issues of all of them.
+ * it fails, so the error lists the issues of all of them. The `form`
+ * validator parses what {@link formOf} makes of the form.
  *
+ * @throws UnsupportedMediaTypeException when the endpoint has a `form`
+ * validator and the input has no form.
  * @throws InvalidInputException when a part fails its validator.
  */
 export const parseInput = (
@@ -76,12 +137,23 @@ export const parseInput = (
 ): { [part: string]: unknown } => {
   const input: { [part: string]: unknown } = {};
   const issues: Issue[] = [];
+  if (
+    validators.form !== undefined &&
+    (raw.form === undefined || raw.form === null)
+  ) {
+    throw new UnsupportedMediaTypeException(
+      "the endpoint takes a form: a `multipart/form-data` body, or an `application/x-www-form-urlencoded` one",
+    );
+  }
   for (const part of PARTS) {
     const validator = validators[part];
     if (validator === undefined) {
       continue;
     }
-    const value = raw[part] ?? (part === "body" ? undefined : {});
+    const value =
+      part === "form"
+        ? formOf(validator as z.ZodObject, raw.form)
+        : (raw[part] ?? (part === "body" ? undefined : {}));
     const result = validator.safeParse(value);
     if (result.success) {
       input[part] = result.data;
@@ -126,6 +198,8 @@ export const parseInput = (
  * @throws UnauthorizedException when the endpoint requires a caller and the
  * request has none.
  * @throws ForbiddenException when the caller lacks a scope of the endpoint.
+ * @throws UnsupportedMediaTypeException when the endpoint takes a form and
+ * the input has none.
  * @throws InvalidInputException when a part of the input fails its validator.
  * @throws UnhandledEndpointError when the endpoint has no handler.
  * @throws InvalidOutputError when the handler returns a value that fails the
