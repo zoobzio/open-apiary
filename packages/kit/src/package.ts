@@ -8,6 +8,7 @@ import {
   EXCEPTIONS,
   MANIFEST,
   OPENAPI,
+  OPENAPI_TYPES,
   ROUTES,
   PROVIDERS,
   TYPES,
@@ -25,7 +26,8 @@ const moduleOf = (out: string, name: string) => ({
  * The `exports` of the `package.json` of a build: one entry for each file
  * that the build writes and a consumer imports. The bundle is `.`, a route
  * module is `./routes/<id>`, and the contracts, the providers, the exceptions, and the
- * types are there when the build has them.
+ * types are there when the build has them. `./openapi.json` is the document,
+ * and `./openapi` is its types, which have no module.
  *
  * @param kit - The validated build.
  */
@@ -46,6 +48,7 @@ export const exportsOf = (kit: Kit): Record<string, unknown> => {
     ...(kit.typed === true && { [`./${TYPES}`]: moduleOf(out, TYPES) }),
     [`./${MANIFEST}`]: `${out}/${MANIFEST}`,
     [`./${OPENAPI}`]: `${out}/${OPENAPI}`,
+    [`./${OPENAPI_TYPES}`]: { types: `${out}/${OPENAPI_TYPES}.d.ts` },
   };
 };
 

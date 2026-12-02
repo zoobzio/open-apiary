@@ -13,6 +13,13 @@ export const ENTRY = "index.ts";
 /** The OpenAPI document that a build writes beside the bundle. */
 export const OPENAPI = "openapi.json";
 
+/**
+ * The name of the types of the OpenAPI document, with no extension. The
+ * build writes the declaration beside the document, and the package exports
+ * it under this name.
+ */
+export const OPENAPI_TYPES = "openapi";
+
 /** The file name of the manifest in the output directory. */
 export const MANIFEST = "manifest.json";
 

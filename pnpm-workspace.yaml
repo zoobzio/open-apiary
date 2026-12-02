@@ -15,6 +15,7 @@ catalog:
   "nitropack": "^2.13.0"
   "nuxt": "^4.4.6"
   "obuild": "^0.4.44"
+  "openapi-typescript": "^7.13.0"
   "oxfmt": "^0.71.0"
   "oxlint": "^1.86.0"
   "turbo": "^2.11.7"
@@ -25,4 +26,10 @@ catalog:
 catalogs:
   peers:
     "h3": "^1.15.0"
+    "typescript": ">=5.0.0"
     "zod": "^4.0.0"
+
+# openapi-typescript declares typescript@^5.x, and runs on 6.
+peerDependencyRules:
+  allowedVersions:
+    "openapi-typescript>typescript": "6"

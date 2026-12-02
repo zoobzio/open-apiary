@@ -15,7 +15,14 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { bundle } from "./bundle";
-import { ENTRY_DIR, FILENAME, MANIFEST, OPENAPI } from "./constant";
+import {
+  ENTRY_DIR,
+  FILENAME,
+  MANIFEST,
+  OPENAPI,
+  OPENAPI_TYPES,
+} from "./constant";
+import { declaration } from "./declaration";
 import {
   contracts as contractsModule,
   contractsPath,
@@ -197,7 +204,7 @@ const list = async (dir: string, base = dir): Promise<string[]> => {
  * Runs the whole build. The function loads the config, generates the kit,
  * checks the `exports` of the `package.json`, empties the output directory, writes the entry module and the stub of each
  * endpoint of a preset or of a named export, bundles them and the route modules, and writes the
- * manifest and the OpenAPI document beside them. The CLI runs this function.
+ * manifest, the OpenAPI document, and the types of the document beside them. The CLI runs this function.
  *
  * @param options - The root and the config path.
  * @throws MissingConfigError when the options name a config file that does
@@ -250,6 +257,10 @@ export const build = async (options: BuildOptions = {}): Promise<Output> => {
   await bundle(kit);
   await writeFile(join(out, MANIFEST), json(manifest(kit)));
   await writeFile(join(out, OPENAPI), json(kit.openapi));
+  await writeFile(
+    join(out, `${OPENAPI_TYPES}.d.ts`),
+    await declaration(kit.openapi),
+  );
 
   return { outDir: kit.outDir, files: await list(out) };
 };

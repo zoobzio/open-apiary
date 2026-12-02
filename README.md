@@ -112,6 +112,7 @@ The build writes:
   providers.mjs       the provider classes of the API
   types.d.mts        every type under types/
   openapi.json       the OpenAPI document
+  openapi.d.ts       the types of the document, from openapi-typescript
 ```
 
 Each module has a declaration beside it. The package exports them, and the
@@ -139,7 +140,8 @@ leave one out:
       "import": "./.dist/types.mjs"
     },
     "./manifest.json": "./.dist/manifest.json",
-    "./openapi.json": "./.dist/openapi.json"
+    "./openapi.json": "./.dist/openapi.json",
+    "./openapi": { "types": "./.dist/openapi.d.ts" }
   }
 }
 ```

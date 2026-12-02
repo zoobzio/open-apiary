@@ -21,7 +21,10 @@
       "import": "./.dist/providers.mjs"
     },
     "./manifest.json": "./.dist/manifest.json",
-    "./openapi.json": "./.dist/openapi.json"
+    "./openapi.json": "./.dist/openapi.json",
+    "./openapi": {
+      "types": "./.dist/openapi.d.ts"
+    }
   },
   "dependencies": {
     "@fixture/preset": "1.0.0",

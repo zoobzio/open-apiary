@@ -1,5 +1,6 @@
 export * from "./build";
 export * from "./constant";
+export * from "./declaration";
 export * from "./emit";
 export * from "./error";
 export * from "./load";

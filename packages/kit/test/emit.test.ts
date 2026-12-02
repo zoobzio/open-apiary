@@ -291,6 +291,7 @@ describe("exportsOf", () => {
       },
       "./manifest.json": "./.dist/manifest.json",
       "./openapi.json": "./.dist/openapi.json",
+      "./openapi": { types: "./.dist/openapi.d.ts" },
     });
   });
 

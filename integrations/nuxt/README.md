@@ -46,6 +46,22 @@ it registers:
   module leaves it out when the base is the root, where it would take the
   pages of the app.
 
+When the package has the types of its document, `openapi.d.ts` beside
+`openapi.json`, the module types each route for Nitro from them. `$fetch`
+and `useFetch` then know what a route of the API answers, with no client
+and no import:
+
+```ts
+const user = await $fetch("/api/users/123"); // the `User` of the document
+const { data } = await useFetch("/api/users"); // `User[] | undefined`
+```
+
+The type is the JSON body of the response with the status of the endpoint,
+and `undefined` for an endpoint with no body. Nitro types what a route
+answers, and not what it takes: for the body, the query, and the path of a
+request, import the types from `<package>/openapi`. The package exports
+them as `./openapi`.
+
 When the manifest lists providers, the module also imports `<package>/providers`
 and hands the list to the engine, so the classes that the API and its
 presets ship fill their contracts. The package then exports `./providers`.

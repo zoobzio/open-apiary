@@ -30,6 +30,7 @@ import module, {
   normalizeBase,
   routeSource,
   routesOf,
+  typesOf,
 } from "../src/module";
 
 /** The definition that the mocked `defineNuxtModule` hands back. */
@@ -77,7 +78,8 @@ const DOCUMENT = { openapi: "3.1.0", paths: {} };
  * The root of an app with packages under `node_modules`, as `apiary build`
  * would leave them:
  *
- * - `@acme/api` has a manifest and a document, and exports both.
+ * - `@acme/api` has a manifest, a document, and the types of the document.
+ * - `@acme/untyped` has no types: a build of an earlier kit wrote it.
  * - `@acme/unbuilt` exports both, and has neither.
  * - `@acme/broken` has a manifest that is not one.
  */
@@ -105,6 +107,11 @@ const install = (name: string, files: Record<string, string>): void => {
 install("@acme/api", {
   "manifest.json": JSON.stringify(MANIFEST),
   "openapi.json": JSON.stringify(DOCUMENT),
+  "openapi.d.ts": "export interface operations {}\n",
+});
+install("@acme/untyped", {
+  "manifest.json": JSON.stringify(MANIFEST),
+  "openapi.json": JSON.stringify(DOCUMENT),
 });
 install("@acme/unbuilt", {});
 install("@acme/broken", {
@@ -115,7 +122,28 @@ install("@acme/broken", {
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 /** A stand-in for the Nuxt instance. The module reads the root of the app. */
-const nuxt = { options: { rootDir: ROOT, alias: { "~~": ROOT } } };
+const nuxt = {
+  options: { rootDir: ROOT, alias: { "~~": ROOT } },
+  hook: vi.fn(),
+};
+
+/** The types of the routes of Nitro, as the hook of the module receives them. */
+type Routes = Record<string, Record<string, string[]>>;
+
+/**
+ * Runs what the module hooks into Nitro over the types of its routes, and
+ * returns them.
+ */
+const extend = (routes: Routes): Routes => {
+  const [name, init] = nuxt.hook.mock.calls[0]!;
+  expect(name).toBe("nitro:init");
+  const hook = vi.fn();
+  init({ hooks: { hook } });
+  const [event, run] = hook.mock.calls[0]!;
+  expect(event).toBe("types:extend");
+  run({ routes });
+  return routes;
+};
 
 /** The registered server template with the filename, or `undefined`. */
 const template = (filename: string) => {
@@ -194,6 +222,32 @@ describe("routesOf", () => {
 
   it("makes nothing for an empty manifest", () => {
     expect(routesOf({ endpoints: [] }, "@acme/api", "/api")).toEqual([]);
+  });
+});
+
+describe("typesOf", () => {
+  it("reads what each endpoint answers from the types of the document", () => {
+    expect(typesOf(MANIFEST, "@acme/api", "/api")).toEqual([
+      {
+        route: "/api/health",
+        method: "get",
+        type: 'import("@acme/api/openapi").operations["getHealth"]["responses"][200] extends { content: { "application/json": infer Body } } ? Body : undefined',
+      },
+      {
+        route: "/api/users/:id",
+        method: "get",
+        type: 'import("@acme/api/openapi").operations["getUsersById"]["responses"][200] extends { content: { "application/json": infer Body } } ? Body : undefined',
+      },
+      {
+        route: "/api/users",
+        method: "post",
+        type: 'import("@acme/api/openapi").operations["postUsers"]["responses"][201] extends { content: { "application/json": infer Body } } ? Body : undefined',
+      },
+    ]);
+  });
+
+  it("makes nothing for an empty manifest", () => {
+    expect(typesOf({ endpoints: [] }, "@acme/api", "/api")).toEqual([]);
   });
 });
 
@@ -445,6 +499,39 @@ describe("the module", () => {
     expect(template("#open-apiary/openapi")!.getContents()).toBe(
       `export default ${JSON.stringify(DOCUMENT)};\n`,
     );
+  });
+
+  it("types each route for Nitro from the types of the document", () => {
+    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
+    const routes = extend({
+      "/api/health": { get: ["any"] },
+      "/api/users": { get: ["Theirs"], post: ["any"] },
+      "/api/**": { default: ["any"] },
+      "/other": { get: ["Other"] },
+    });
+    expect(routes["/api/health"]!.get).toEqual([
+      expect.stringContaining('operations["getHealth"]["responses"][200]'),
+    ]);
+    expect(routes["/api/users/:id"]!.get).toEqual([
+      expect.stringContaining('operations["getUsersById"]'),
+    ]);
+    expect(routes["/api/users"]).toEqual({
+      get: ["Theirs"],
+      post: [expect.stringContaining('operations["postUsers"]')],
+    });
+    expect(routes["/other"]).toEqual({ get: ["Other"] });
+  });
+
+  it("drops the type of the catch-all, which hides the type of a route with a parameter", () => {
+    mod.setup({ package: "@acme/api", base: "/api" }, nuxt);
+    expect(extend({ "/api/**": { default: ["any"] } })).not.toHaveProperty(
+      "/api/**",
+    );
+  });
+
+  it("leaves the types of the routes to Nitro for a package with no types", () => {
+    mod.setup({ package: "@acme/untyped", base: "/api" }, nuxt);
+    expect(nuxt.hook).not.toHaveBeenCalled();
   });
 
   it("falls back to /api when no base is given", () => {

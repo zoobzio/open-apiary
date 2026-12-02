@@ -1,10 +1,11 @@
 import type { NuxtModule } from "@nuxt/schema";
+import type { NitroTypes } from "nitropack/types";
 import type { RouteOptions } from "@open-apiary/h3";
 import type { ApiaryOptions, Manifest, ManifestEntry } from "open-apiary";
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import {
   addServerHandler,
@@ -116,6 +117,43 @@ export const routesOf = (
     handler: `${ROUTES}/${entry.id}.mjs`,
     module: `${pkg}/routes/${entry.id}`,
   }));
+
+/** The type of what one endpoint answers, for the `InternalApi` of Nitro. */
+export interface RouteType {
+  /** The route of the Nitro router, under the base. */
+  route: string;
+
+  /** The method, in lower case. */
+  method: RouteHandler["method"];
+
+  /** The type, as source. */
+  type: string;
+}
+
+/**
+ * Makes the type of what each endpoint answers, for the `InternalApi` of
+ * Nitro, in the order of the manifest. Each type reads the body of the
+ * response with the status of the endpoint from the types of the OpenAPI
+ * document of the package, `<package>/openapi`. An endpoint that answers
+ * with no JSON body has `undefined`. With the types, `$fetch` and
+ * `useFetch` know what a route of the API answers.
+ *
+ * @param manifest - The manifest of the package.
+ * @param pkg - The name of the package.
+ * @param base - The normalized base.
+ */
+export const typesOf = (
+  manifest: Manifest,
+  pkg: string,
+  base: string,
+): RouteType[] => {
+  const operations = `import(${JSON.stringify(`${pkg}/openapi`)}).operations`;
+  return manifest.endpoints.map((entry) => ({
+    route: toH3Route(entry.route, base),
+    method: entry.method.toLowerCase() as RouteHandler["method"],
+    type: `${operations}[${JSON.stringify(entry.id)}]["responses"][${entry.status}] extends { content: { "application/json": infer Body } } ? Body : undefined`,
+  }));
+};
 
 /**
  * Makes the source of the virtual module of the engine. The module makes
@@ -248,6 +286,9 @@ const readManifest = (path: string): Manifest => {
  * - `<base>/**` answers 404 for a request that no endpoint takes. The module
  *   leaves it out when the base is the root.
  *
+ * When the package ships the types of its document, the module also types
+ * each route for Nitro, so `$fetch` and `useFetch` know what it answers.
+ *
  * The caller comes from the `caller` of the server file of the app, which
  * runs for a request to an endpoint. Without one it comes from
  * `event.context.apiary.caller`, which a server middleware sets. A request
@@ -324,6 +365,25 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
         method: route.method,
         lazy: true,
         handler: route.handler,
+      });
+    }
+
+    // Nitro types a route from the handler that the module registers for
+    // it, and the handler is a virtual module, which has no type. The types
+    // of the document take its place. A package of an earlier build has
+    // none, and its routes stay as Nitro types them.
+    if (existsSync(join(dirname(openapi), "openapi.d.ts"))) {
+      const types = typesOf(manifest, pkg, base);
+      nuxt.hook("nitro:init", (nitro) => {
+        nitro.hooks.hook("types:extend", ({ routes }: NitroTypes) => {
+          for (const { route, method, type } of types) {
+            (routes[route] ??= {})[method] = [type];
+          }
+          // Nitro matches a path with a parameter to its route and to the
+          // catch-all together, and then knows the type of neither. The
+          // catch-all answers 404 and has no type to give.
+          delete routes[`${base}/**`];
+        });
       });
     }
 

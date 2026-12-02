@@ -5,6 +5,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { generate, manifest as manifestOf } from "@open-apiary/kit";
 import { mockCaller } from "@open-apiary/testing";
 import type { Context } from "open-apiary";
+import type { paths } from "../.dist/openapi";
 import type {
   Audit as AuditProvider,
   Clock as ClockProvider,
@@ -269,6 +270,15 @@ describe("the preset", () => {
 });
 
 describe("the OpenAPI document", () => {
+  it("ships its types beside it", () => {
+    type Get = paths["/users/{id}"]["get"];
+    expectTypeOf<Get["parameters"]["path"]>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<
+      Get["responses"][200]["content"]["application/json"]
+    >().toHaveProperty("id");
+    expectTypeOf<paths["/health"]["post"]>().toEqualTypeOf<undefined>();
+  });
+
   it("names the API and takes the version of the package", () => {
     expect(document.openapi).toBe("3.1.0");
     expect(document.info.title).toBe("Example API");

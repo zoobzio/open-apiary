@@ -155,6 +155,17 @@ The build writes:
 - `types.d.mts`, every type under `types/` and of the presets, with an
   empty `types.mjs` beside it.
 - `openapi.json`, the document.
+- `openapi.d.ts`, the types of the document: the `paths`, the `operations`,
+  and the `components` that `openapi-typescript` writes. The package exports
+  them as `./openapi`, so a client has them with the document and generates
+  nothing:
+
+  ```ts
+  import type { paths } from "@acme/api/openapi";
+  import createClient from "openapi-fetch";
+
+  const client = createClient<paths>({ baseUrl: "/api" });
+  ```
 
 Each module has a declaration beside it. The dependencies of the package
 stay external.
@@ -185,7 +196,8 @@ where an entry points, so a package can hold a build under a sub-path:
       "import": "./.dist/types.mjs"
     },
     "./manifest.json": "./.dist/manifest.json",
-    "./openapi.json": "./.dist/openapi.json"
+    "./openapi.json": "./.dist/openapi.json",
+    "./openapi": { "types": "./.dist/openapi.d.ts" }
   }
 }
 ```

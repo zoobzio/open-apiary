@@ -32,13 +32,16 @@
   "dependencies": {
     "@open-apiary/schema": "workspace:*",
     "jiti": "catalog:",
-    "obuild": "catalog:"
+    "obuild": "catalog:",
+    "openapi-typescript": "catalog:"
   },
   "peerDependencies": {
+    "typescript": "catalog:peers",
     "zod": "catalog:peers"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "typescript": "catalog:",
     "zod": "catalog:"
   }
 }
