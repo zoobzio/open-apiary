@@ -807,6 +807,296 @@ describe("derive", () => {
     expect(JSON.stringify(doc)).not.toContain("$schema");
   });
 
+  it("lifts a named validator into the components, and refers to it", () => {
+    const Address = z.object({ city: z.string() }).meta({ id: "LiftAddress" });
+    const Account = z
+      .object({ id: z.string(), address: Address })
+      .meta({ id: "LiftAccount", description: "An account" });
+    const doc = document([
+      identifiedOf(
+        apiary.GET("/accounts", {}, z.array(Account)).handle(() => []),
+        "src/a.ts",
+      ),
+      identifiedOf(
+        apiary
+          .GET(
+            "/accounts/{id}",
+            { path: z.object({ id: z.string() }) },
+            Account,
+          )
+          .handle(() => ({ id: "", address: { city: "" } })),
+        "src/b.ts",
+      ),
+    ]);
+    const ref = { $ref: "#/components/schemas/LiftAccount" };
+    const schemaAt = (route: string): unknown =>
+      (
+        operationOf(doc, route, "get").responses as Record<
+          string,
+          { content: Record<string, { schema: unknown }> }
+        >
+      )[200]!.content["application/json"]!.schema;
+    expect(schemaAt("/accounts")).toEqual({ type: "array", items: ref });
+    expect(schemaAt("/accounts/{id}")).toEqual(ref);
+    expect(schemasOf(doc).LiftAccount).toEqual({
+      type: "object",
+      description: "An account",
+      properties: {
+        id: { type: "string" },
+        address: { $ref: "#/components/schemas/LiftAddress" },
+      },
+      required: ["id", "address"],
+      additionalProperties: false,
+    });
+    expect(schemasOf(doc).LiftAddress).toMatchObject({ type: "object" });
+    expect(Object.keys(schemasOf(doc))).toEqual([
+      "InternalErrorProblem",
+      "InvalidInputProblem",
+      "LiftAccount",
+      "LiftAddress",
+    ]);
+    expect(JSON.stringify(doc)).not.toContain("$defs");
+  });
+
+  it("shares one model between a request and a response that read it alike", () => {
+    const Tag = z.string().meta({ id: "SameTag" });
+    const doc = document([
+      identifiedOf(
+        apiary.POST("/tags", { body: Tag }, Tag).handle(() => ""),
+        "src/a.ts",
+      ),
+    ]);
+    const op = operationOf(doc, "/tags", "post") as {
+      requestBody: { content: Record<string, { schema: unknown }> };
+    };
+    expect(op.requestBody.content["application/json"]!.schema).toEqual({
+      $ref: "#/components/schemas/SameTag",
+    });
+    expect(schemasOf(doc).SameTag).toEqual({ type: "string" });
+    expect(schemasOf(doc)).not.toHaveProperty("SameTagInput");
+  });
+
+  it("names the request form of a model that a request reads differently", () => {
+    const Inner = z
+      .object({ n: z.number().default(1) })
+      .meta({ id: "SplitInner" });
+    const Outer = z.object({ inner: Inner }).meta({ id: "SplitOuter" });
+    const doc = document([
+      identifiedOf(
+        apiary
+          .POST("/outer", { body: Outer }, Outer)
+          .handle(() => ({ inner: { n: 1 } })),
+        "src/a.ts",
+      ),
+    ]);
+    const op = operationOf(doc, "/outer", "post") as {
+      requestBody: { content: Record<string, { schema: unknown }> };
+      responses: Record<
+        string,
+        { content: Record<string, { schema: unknown }> }
+      >;
+    };
+    expect(op.requestBody.content["application/json"]!.schema).toEqual({
+      $ref: "#/components/schemas/SplitOuterInput",
+    });
+    expect(op.responses[201]!.content["application/json"]!.schema).toEqual({
+      $ref: "#/components/schemas/SplitOuter",
+    });
+    const schemas = schemasOf(doc);
+    expect(schemas.SplitInner!.required).toEqual(["n"]);
+    expect(schemas.SplitInnerInput).not.toHaveProperty("required");
+    expect(schemas.SplitOuterInput!.properties).toEqual({
+      inner: { $ref: "#/components/schemas/SplitInnerInput" },
+    });
+    expect(schemas.SplitOuter!.properties).toEqual({
+      inner: { $ref: "#/components/schemas/SplitInner" },
+    });
+  });
+
+  it("lists the members of a named object of parameters, and makes no model of it", () => {
+    const Cursor = z.string().meta({ id: "ParamCursor" });
+    const Query = z.object({ after: Cursor }).meta({ id: "ParamQuery" });
+    const doc = document([
+      identifiedOf(
+        apiary.GET("/items", { query: Query }, z.array(User)).handle(() => []),
+        "src/a.ts",
+      ),
+    ]);
+    expect(operationOf(doc, "/items", "get").parameters).toEqual([
+      {
+        name: "after",
+        in: "query",
+        required: true,
+        schema: { $ref: "#/components/schemas/ParamCursor" },
+      },
+    ]);
+    expect(schemasOf(doc)).toHaveProperty("ParamCursor");
+    expect(schemasOf(doc)).not.toHaveProperty("ParamQuery");
+  });
+
+  it("moves the description and the deprecation of a parameter out of its schema", () => {
+    const Cursor = z
+      .string()
+      .meta({ id: "DescribedCursor", description: "Where a page starts" });
+    const doc = document([
+      identifiedOf(
+        apiary
+          .GET(
+            "/items/{id}",
+            {
+              path: z.object({ id: z.string().describe("The id of the item") }),
+              query: z.object({
+                limit: z
+                  .number()
+                  .meta({ description: "Max rows", examples: [10] }),
+                old: z.string().optional().meta({ deprecated: true }),
+                after: Cursor.optional(),
+                before: Cursor.optional().describe("Where a page ends"),
+                plain: z.string().optional(),
+              }),
+            },
+            z.array(User),
+          )
+          .handle(() => []),
+        "src/a.ts",
+      ),
+    ]);
+    const cursor = { $ref: "#/components/schemas/DescribedCursor" };
+    expect(operationOf(doc, "/items/{id}", "get").parameters).toEqual([
+      {
+        name: "id",
+        in: "path",
+        required: true,
+        description: "The id of the item",
+        schema: { type: "string" },
+      },
+      {
+        name: "limit",
+        in: "query",
+        required: true,
+        description: "Max rows",
+        schema: { type: "number", examples: [10] },
+      },
+      {
+        name: "old",
+        in: "query",
+        required: false,
+        deprecated: true,
+        schema: { type: "string" },
+      },
+      {
+        name: "after",
+        in: "query",
+        required: false,
+        description: "Where a page starts",
+        schema: cursor,
+      },
+      {
+        name: "before",
+        in: "query",
+        required: false,
+        description: "Where a page ends",
+        schema: cursor,
+      },
+      {
+        name: "plain",
+        in: "query",
+        required: false,
+        schema: { type: "string" },
+      },
+    ]);
+    expect(schemasOf(doc).DescribedCursor).toEqual({
+      type: "string",
+      description: "Where a page starts",
+    });
+  });
+
+  it("refers to a named validator that refers to itself", () => {
+    const Tree: z.ZodType = z
+      .object({
+        get kids() {
+          return z.array(Tree);
+        },
+      })
+      .meta({ id: "SelfTree" });
+    const doc = document([
+      identifiedOf(
+        apiary.GET("/tree", {}, Tree).handle(() => ({ kids: [] })),
+        "src/a.ts",
+      ),
+    ]);
+    expect(schemasOf(doc).SelfTree!.properties).toEqual({
+      kids: {
+        type: "array",
+        items: { $ref: "#/components/schemas/SelfTree" },
+      },
+    });
+  });
+
+  it("rejects a validator that refers to itself and has no name", () => {
+    const Node: z.ZodType = z.object({
+      get kids() {
+        return z.array(Node);
+      },
+    });
+    for (const output of [Node, z.object({ root: Node })]) {
+      const error = thrown(
+        () =>
+          document([
+            identifiedOf(
+              apiary.GET("/node", {}, output).handle(() => ({}) as never),
+              "src/a.ts",
+            ),
+          ]),
+        InvalidSourceError,
+      );
+      expect(error.issues[0]).toContain(
+        "src/a.ts: a validator that refers to itself needs a name",
+      );
+    }
+  });
+
+  it("rejects two validators that share an id and differ", () => {
+    const one = z.object({ a: z.string() }).meta({ id: "TwiceNamed" });
+    const two = z.object({ b: z.string() }).meta({ id: "TwiceNamed" });
+    const error = thrown(
+      () =>
+        document([
+          identifiedOf(
+            apiary.GET("/one", {}, one).handle(() => ({ a: "" })),
+            "src/a.ts",
+          ),
+          identifiedOf(
+            apiary.GET("/two", {}, two).handle(() => ({ b: "" })),
+            "src/b.ts",
+          ),
+        ]),
+      InvalidSourceError,
+    );
+    expect(error.issues).toEqual([
+      expect.stringContaining(
+        'src/b.ts: two validators have the id "TwiceNamed"',
+      ),
+    ]);
+  });
+
+  it("rejects a model with the name of the component of an exception", () => {
+    const Clash = z.string().meta({ id: "InternalErrorProblem" });
+    const error = thrown(
+      () =>
+        document([
+          identifiedOf(
+            apiary.GET("/clash", {}, Clash).handle(() => ""),
+            "src/a.ts",
+          ),
+        ]),
+      InvalidSourceError,
+    );
+    expect(error.issues[0]).toContain(
+      'the model "InternalErrorProblem" has the name of the component of an exception',
+    );
+  });
+
   it("rejects an output validator with no JSON Schema form", () => {
     const endpoints = [
       identifiedOf(

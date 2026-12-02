@@ -358,11 +358,33 @@ describe("the OpenAPI document", () => {
       required: true,
       content: {
         "application/json": {
-          schema: { type: "object", required: ["name", "email"] },
+          schema: { $ref: "#/components/schemas/NewUser" },
         },
       },
     });
+    expect(document.components.schemas.NewUser).toMatchObject({
+      type: "object",
+      required: ["name", "email"],
+    });
     expect(operation("postUsers").responses).toHaveProperty("201");
+  });
+
+  it("has the user once, as a model that each endpoint refers to", () => {
+    const user = { $ref: "#/components/schemas/User" };
+    const bodyOf = (id: string, status: string): unknown =>
+      (
+        operation(id).responses as Record<
+          string,
+          { content: Record<string, { schema: unknown }> }
+        >
+      )[status]?.content["application/json"]?.schema;
+    expect(bodyOf("getUsersById", "200")).toEqual(user);
+    expect(bodyOf("postUsers", "201")).toEqual(user);
+    expect(bodyOf("getUsers", "200")).toEqual({ type: "array", items: user });
+    expect(document.components.schemas.User).toMatchObject({
+      type: "object",
+      required: ["id", "name", "email", "createdAt"],
+    });
   });
 
   it("coerces the limit of the list in the document", () => {

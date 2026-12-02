@@ -295,6 +295,8 @@ The build fails with `InvalidSourceError` when:
 - an endpoint asks for a scope that the `scopes` of the config does not
   list;
 - a validator has no JSON Schema form;
+- two validators share an `id`, or a validator that refers to itself has
+  none;
 - a member of `withExceptions` is no class of an exception, or the status of one is
   not from 400 to 599, or is the success status of the endpoint;
 - the extensions of an exception have a member that the problem has already:
@@ -308,6 +310,43 @@ one with scopes, and a 500. The schema
 of each exception is under `components.schemas`, named after its code:
 `user_not_found` is `UserNotFoundProblem`. Several exceptions of one status
 are a `oneOf`.
+
+A validator with a name is a model. The name is the `id` of its zod
+metadata:
+
+```ts
+export const User = z
+  .object({ id: z.uuid(), name: z.string() })
+  .meta({ id: "User" });
+```
+
+The document has the schema of a model once, under `components.schemas`,
+and every request body, response, and parameter that uses the validator, at
+any depth, refers to it: `z.array(User)` is an array of
+`#/components/schemas/User`. A validator with no name stays in the place
+that uses it. A request and a response can read one validator in two ways,
+because a member with a default is optional in a request and present in a
+response. When they differ, the response keeps the name and the request
+takes `UserInput`. The build fails when two validators share an id, when a
+model has the name of the component of an exception, and when a validator
+that refers to itself has no name.
+
+The metadata of a validator goes to its schema: `title`, `description`,
+`examples`, `deprecated`, and any other member of `.meta({ … })`, such as
+an `x-` extension. For a member of `path`, `query`, or `headers`, the
+`description` and the `deprecated` are those of the parameter itself, and
+leave its schema:
+
+```ts
+query: z.object({
+  limit: z.number().meta({ description: "Max rows", examples: [10] }),
+});
+// { name: "limit", in: "query", description: "Max rows",
+//   schema: { type: "number", examples: [10] } }
+```
+
+A parameter that is a model takes the description of the model, which
+keeps it.
 
 The operation id is derived from the method and the route: `GET /users/{id}`
 is `getUsersById`. `withSpec({ operationId })` replaces it. The id is the

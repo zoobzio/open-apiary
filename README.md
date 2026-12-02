@@ -343,6 +343,10 @@ The OpenAPI document lists each of these under the `responses` of the
 operation, and the 500 of every operation, with one schema for each exception
 under `components.schemas`.
 
+A validator with a name, such as `User.meta({ id: "User" })`, is a model:
+the document has its schema once under `components.schemas`, and each
+endpoint that uses it refers to it.
+
 ## Workspace
 
 | Directory                        | Contents                                                         |
